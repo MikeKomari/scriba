@@ -30,7 +30,9 @@ In scope and out of scope: see [PRD](PRD.md#scope). Non-goals for the design: hi
 | Worker | Claims jobs and outbox events, retries with back-off | Python | `src/scriba/entrypoints/worker/` |
 | Web UI | Upload, Documents, Detail + trace viewer, Review, Dashboard, Exports, Settings | Next.js, TypeScript | `ui/` |
 | Data generator | Seeded synthetic invoices, layouts, scan simulation, injection documents | Python | `src/scriba/datagen/` |
-| Evaluation | Three-approach comparison; writes `reports/evaluation.md` and Mensura suite | Python | `src/scriba/evaluation/` |
+| Evaluation | Three-approach comparison; writes `reports/evaluation.md` and a provisional Mensura suite (`reports/mensura/`) | Python | `src/scriba/evaluation/` |
+| Baseline | Approach 1: OCR + regular expressions | Python | `src/scriba/baseline/` |
+| Datasets | CORD v2 receipts loader | Python | `src/scriba/datasets/` |
 | Settings | Environment variables, documented in `.env.example` | pydantic-settings | `src/scriba/settings.py` (exists) |
 
 ## Data model
@@ -58,9 +60,9 @@ processing ──► auto_approved ──────────────►
 
 ### Invoice schema (`schema_version: 1`)
 
-Vendor (name, NPWP, address), buyer name, invoice number, invoice date, due date, currency (default IDR), line items (description, quantity, unit price, amount), subtotal, discount, tax (rate, amount), total, payment (bank name, account number: sensitive). Every field can be `null` with a reason (`not_present`, `unreadable`, `conflict`). Exact JSON Schema is delivered and approved in Phase 1.
+Vendor (name, NPWP, address), buyer name, invoice number, invoice date, due date, currency (default IDR), line items (description, quantity, unit price, amount), subtotal, discount, tax (rate, tax base "DPP", amount), other charges (stamp duty, service charge, rounding), total, payment (bank name, account number: sensitive). Every field can be `null` with a reason (`not_present`, `unreadable`, `conflict`) recorded in `null_reasons`. Defined in `src/scriba/domain/schema.py`; unknown keys are rejected. Total rule: subtotal − discount + tax + other charges = total.
 
-Tax rules (PPN, Indonesian VAT) come from config, not code. The current rate and tax base rules are verified against official sources in Phase 1 and cited in `docs/data.md`. OPEN QUESTION until then.
+Tax rules (PPN, Indonesian VAT) come from `config/tax.yaml`, not code; rates, tax base rules and sources are in [data.md](data.md#tax-rules-ppn).
 
 ## API contract
 
@@ -156,10 +158,15 @@ See the [ADR index](adr/README.md).
 | Settings and env vars | Built (`src/scriba/settings.py`, `.env.example`, tests) |
 | Lint, typecheck, test, CI | Built (`Makefile`, `.github/workflows/ci.yml`) |
 | PostgreSQL in Compose | Built (`docker-compose.yml`, `db` only) |
+| Invoice schema v1, normalisers, PPN rules | Built (`src/scriba/domain/`, `config/tax.yaml`) |
+| Synthetic generator | Built (`src/scriba/datagen/`) |
+| CORD receipt loader | Built (`src/scriba/datasets/cord.py`) |
+| OCR text extraction (text layer, Tesseract with denoise and deskew) | Built (`src/scriba/adapters/document/text.py`) |
+| OCR + rules baseline | Built (`src/scriba/baseline/`) |
+| Evaluation and provisional Mensura suite | Built (`src/scriba/evaluation/`, `make evaluate`) |
 | Everything else | Designed, not built |
 
 ## Open questions
 
-1. PPN rate and tax base rules: verify and cite in Phase 1.
-2. Second-pass model and pinned OpenRouter providers: choose with Phase 2 numbers.
-3. Mensura suite format and Catena event API: both repos are empty; provisional formats until agreed.
+1. Second-pass model and pinned OpenRouter providers: choose with Phase 2 numbers.
+2. Mensura suite format and Catena event API: both repos are empty; provisional formats until agreed.

@@ -37,9 +37,9 @@ Operations staff type invoice details into the ERP by hand. It is slow and error
 
 | ID | Requirement | Priority |
 |---|---|---|
-| R-01 | Extract the v1 invoice schema (vendor, NPWP tax ID, buyer, numbers, dates, currency, line items, subtotal, discount, tax rate and amount, total, payment details). Unknown fields are `null` with a reason, never guessed. | Must |
+| R-01 | Extract the v1 invoice schema (vendor, NPWP tax ID, buyer, numbers, dates, currency, line items, subtotal, discount, tax rate, tax base and amount, other charges, total, payment details). Unknown fields are `null` with a reason, never guessed. | Must |
 | R-02 | Normalise Indonesian formats: `Rp 1.234.567,00`, `1,234,567.00`, `dd/mm/yyyy`, Indonesian month names. | Must |
-| R-03 | Validate in code: line items sum to subtotal; subtotal − discount + tax = total; tax matches rate; dates parse and due ≥ invoice date; NPWP format; known currency. | Must |
+| R-03 | Validate in code: line items sum to subtotal; subtotal − discount + tax + other charges = total; tax matches rate; dates parse and due ≥ invoice date; NPWP format; known currency. | Must |
 | R-04 | Re-check failed fields with read-only tools, at most 2 revision rounds (ADR 0003). | Must |
 | R-05 | Field confidence from evidence, calibrated so `high` meets the target accuracy (ADR 0002). | Must |
 | R-06 | Auto-approve only if every required field is `high`, every check passes and no injection flag is raised; otherwise review (ADR 0004). | Must |
