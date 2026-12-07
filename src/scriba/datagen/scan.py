@@ -27,7 +27,8 @@ class Severity:
 SEVERITIES: dict[str, Severity] = {
     "light": Severity("light", 200, 0.7, 0.4, 4.0, 85, 0.95),
     "medium": Severity("medium", 150, 2.0, 0.9, 10.0, 60, 0.85),
-    "heavy": Severity("heavy", 110, 4.0, 1.4, 18.0, 35, 0.75),
+    # heavy = the worst a person can still read (tuned by eye; harsher has no ground truth)
+    "heavy": Severity("heavy", 150, 4.0, 1.0, 14.0, 45, 0.8),
 }
 
 

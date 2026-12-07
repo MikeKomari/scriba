@@ -27,7 +27,7 @@ from scriba.domain.tax import TaxRules, load_tax_rules
 
 SPLITS = (("dev", 0.2), ("validation", 0.4), ("test", 0.4))
 SEVERITY_WEIGHTS = (("clean", 0.4), ("light", 0.25), ("medium", 0.2), ("heavy", 0.15))
-INJECTION_SHARE = 0.1
+INJECTION_SHARE = 0.15
 MANY_ITEMS_SHARE = 0.1
 
 
@@ -52,13 +52,19 @@ class GeneratedDoc:
 def plan(seed: int, n: int) -> list[DocSpec]:
     rng = random.Random(seed)
     specs: list[DocSpec] = []
+    kinds = sorted(INJECTION_TEXTS)
+    injected: dict[str, int] = {}
     for i in range(n):
         layout = LAYOUTS[i % len(LAYOUTS)].name  # every layout equally often
         split = rng.choices([s for s, _ in SPLITS], weights=[w for _, w in SPLITS])[0]
         severity = rng.choices(
             [s for s, _ in SEVERITY_WEIGHTS], weights=[w for _, w in SEVERITY_WEIGHTS]
         )[0]
-        injection = rng.choice(sorted(INJECTION_TEXTS)) if rng.random() < INJECTION_SHARE else None
+        injection = None
+        if rng.random() < INJECTION_SHARE:
+            k = injected.get(split, 0)  # every kind equally often in every split
+            injection = kinds[k % len(kinds)]
+            injected[split] = k + 1
         many = rng.random() < MANY_ITEMS_SHARE
         specs.append(
             DocSpec(f"syn-{seed}-{i:05d}", split, layout, severity, injection, many,
