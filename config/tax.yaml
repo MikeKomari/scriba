@@ -1,0 +1,27 @@
+# Indonesian VAT (PPN) rules used by validation and the data generator.
+# Sources and reasoning: docs/data.md#tax-rules-ppn. Change here, not in code.
+#
+# Each period lists the (rate, base) pairs an invoice may legally show.
+#   rate:       percent printed on the invoice
+#   base_ratio: tax base (DPP) as a fraction of (subtotal - discount)
+# The tax amount must equal rate% x base, within `rounding_tolerance` rupiah.
+ppn:
+  rounding_tolerance: "1"
+  periods:
+    - name: "UU HPP, PPN 10%"
+      from: "2000-01-01"
+      to: "2022-03-31"
+      allowed:
+        - {rate: "10", base_ratio: "1"}
+    - name: "UU HPP, PPN 11%"
+      from: "2022-04-01"
+      to: "2024-12-31"
+      allowed:
+        - {rate: "11", base_ratio: "1"}
+    - name: "PMK 131/2024, PPN 12% (non-luxury base 11/12, luxury full base)"
+      from: "2025-01-01"
+      to: null
+      allowed:
+        - {rate: "12", base_ratio: "11/12"}  # non-luxury goods: DPP nilai lain
+        - {rate: "12", base_ratio: "1"}      # luxury goods (PPnBM)
+        - {rate: "11", base_ratio: "1"}      # effective rate printed directly
