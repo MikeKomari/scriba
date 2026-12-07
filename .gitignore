@@ -1,0 +1,42 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+htmlcov/
+dist/
+build/
+
+# Node / UI
+node_modules/
+ui/.next/
+ui/out/
+playwright-report/
+test-results/
+
+# Secrets: never commit
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Documents, datasets and generated output: never commit
+data/
+storage/
+reports/*
+!reports/.gitkeep
+*.pdf
+*.png
+*.jpg
+*.jpeg
+*.tif
+*.tiff
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
