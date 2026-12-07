@@ -1,0 +1,34 @@
+@startuml seq-review
+title Review: correct and approve a queued document
+skinparam shadowing false
+autonumber
+
+actor Reviewer
+participant "Web UI" as ui
+participant "API" as api
+database "PostgreSQL" as db
+participant "Worker" as w
+participant "ERP" as erp
+
+Reviewer -> ui : open Review queue
+ui -> api : GET /v1/review-queue (oldest first)
+api -> db : documents in_review or failed + reasons
+api --> ui : queue
+Reviewer -> ui : open document
+ui -> api : GET /v1/documents/{id}
+api --> ui : fields, confidence, validation,\nOCR word boxes, trace (account no. masked)
+Reviewer -> ui : click field -> highlight word boxes on page
+Reviewer -> ui : fix total; press Approve
+ui -> api : POST /v1/documents/{id}/review\n{action, corrections, override_reason?, expected_version}
+api -> api : schema check; re-run validation on corrected data
+alt validation fails and no override reason given
+  api --> ui : 422 problem+json (which checks fail)
+else passes
+  api -> db : save review + corrections (labelled data);\nstatus approved; outbox event (one transaction)
+  api --> ui : 200 approved
+end
+w -> db : claim outbox event
+w -> erp : POST webhook (HMAC, event id)
+w -> db : delivery logged; status exported
+note right of db : corrections can be exported\nas Mensura test cases
+@enduml

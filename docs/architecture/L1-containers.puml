@@ -1,0 +1,35 @@
+@startuml L1-containers
+title Scriba - L1 containers
+left to right direction
+skinparam shadowing false
+
+actor "Uploader / Reviewer" as user
+rectangle "ERP" as erp
+
+package "Scriba (Docker Compose)" {
+  rectangle "Web UI\nNext.js + TypeScript" as ui #LightBlue
+  rectangle "API\nFastAPI (scriba api)" as api #LightBlue
+  rectangle "Worker\nPython (scriba worker)\nagent loop, OCR, QR" as worker #LightBlue
+  database "PostgreSQL\ndocuments, jobs, traces,\nreviews, outbox" as db
+  folder "File store\nlocal volume,\nSHA-256 addressed" as files
+}
+
+cloud "Vision model API\n(Gemini)" as model
+rectangle "Catena Audit\n(optional)" as catena
+
+user --> ui : HTTPS, password session
+ui --> api : REST/JSON + bearer token\n(server side)
+erp --> api : GET /v1/exports\n(REST, bearer token)
+api --> db : SQL: documents, reviews,\njobs (insert)
+api --> files : write upload, read page images
+worker --> db : SQL: claim job (SKIP LOCKED),\nwrite results, traces, outbox
+worker --> files : read file, write rendered pages
+worker --> model : HTTPS/JSON: page images, schema
+worker --> erp : webhook POST (HMAC-signed)
+worker --> catena : audit events (best effort)
+
+legend right
+  Blue = code in this repo
+  Tesseract OCR and the QR decoder run inside the worker container
+endlegend
+@enduml

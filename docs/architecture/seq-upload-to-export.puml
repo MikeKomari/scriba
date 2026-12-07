@@ -1,0 +1,54 @@
+@startuml seq-upload-to-export
+title Upload to export (straight-through path)
+skinparam shadowing false
+autonumber
+
+actor Uploader
+participant "Web UI" as ui
+participant "API" as api
+database "PostgreSQL" as db
+participant "File store" as fs
+participant "Worker" as w
+participant "Vision model" as m
+participant "ERP" as erp
+
+Uploader -> ui : drop invoice.pdf
+ui -> api : POST /v1/documents (file)
+api -> api : sha256(file)
+api -> db : find document by sha256
+alt already seen
+  api --> ui : 200 existing document (no new job)
+else new file
+  api -> fs : store at sha256 path
+  api -> db : insert document (processing) + job (one transaction)
+  api --> ui : 201 document id
+end
+
+w -> db : claim job FOR UPDATE SKIP LOCKED
+w -> fs : read file; render pages; read text layer
+w -> w : OCR words + boxes; decode QR; injection scan
+w -> m : pass A: page images + text + schema
+m --> w : JSON
+w -> m : pass B: different prompt or model
+m --> w : JSON
+w -> w : schema check; validate (code)
+loop at most 2 revision rounds, only while validation fails
+  w -> m : specific failures + tool results
+  m --> w : tool calls (read-only) / revised JSON
+  w -> w : schema check; validate
+end
+w -> w : evidence-based confidence per field
+w -> w : route (code): all required fields high\nand all checks pass and no injection flag?
+alt yes
+  w -> db : status auto_approved; trace;\noutbox event (one transaction)
+else no
+  w -> db : status in_review + reasons; trace
+end
+
+w -> db : claim outbox event
+w -> erp : POST webhook (HMAC, event id)
+erp --> w : 2xx
+w -> db : delivery logged; status exported
+
+note over erp, api : Pull alternative: GET /v1/exports?since=... (CSV or JSON)
+@enduml
