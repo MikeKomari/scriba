@@ -63,7 +63,7 @@ make evaluate
 
 ## Status
 
-Phase 1 of 5 built: schema, data and baseline.
+Phase 2 of 5 in progress: validation rules and single-pass extraction are built; the live model evaluation waits for Nous Portal access.
 
 | Works today | Planned |
 |---|---|
@@ -76,7 +76,7 @@ From `make evaluate` on 2026-12-07 (test splits). Only the baseline exists so fa
 | Approach | Synthetic invoices (170): field accuracy | Synthetic: all fields right | Real receipts (100): amount accuracy | Straight-through rate |
 |---|---|---|---|---|
 | 1. OCR + rules baseline | 84.2% | 11.8% | 20.1% | n/a (no confidence) |
-| 2. Model, single pass | TBD | TBD | TBD | TBD |
+| 2. Model, single pass (DeepSeek on Nous Portal) | TBD | TBD | TBD | TBD |
 | 3. Full agent | TBD | TBD | TBD | TBD |
 
 Full breakdown by field, layout, scan severity and injection kind: `reports/evaluation.md` (generated, not committed).

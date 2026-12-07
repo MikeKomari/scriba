@@ -36,4 +36,4 @@ data: ## Build synthetic invoices and download CORD receipts into data/
 	uv run python -c "from pathlib import Path; from scriba.datasets.cord import fetch; fetch(Path('data/cord'))"
 
 evaluate: data ## Write reports/evaluation.md (all built approaches, test split)
-	uv run python -m scriba.evaluation --split test
+	uv run python -m scriba.evaluation --split test --approaches baseline,single_pass

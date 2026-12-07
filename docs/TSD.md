@@ -164,6 +164,8 @@ See the [ADR index](adr/README.md).
 | OCR text extraction (text layer, Tesseract with denoise and deskew) | Built (`src/scriba/adapters/document/text.py`) |
 | OCR + rules baseline | Built (`src/scriba/baseline/`) |
 | Evaluation and provisional Mensura suite | Built (`src/scriba/evaluation/`, `make evaluate`) |
+| Validation rules | Built (`src/scriba/domain/validate.py`) |
+| Model client (Nous Portal, OpenAI-compatible) and single-pass extraction | Built (`src/scriba/adapters/model/`, `src/scriba/application/extract.py`); not yet run against the live API |
 | Everything else | Designed, not built |
 
 ## Open questions
