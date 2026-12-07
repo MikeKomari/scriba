@@ -12,9 +12,11 @@ import shlex
 import sys
 from pathlib import Path
 
+from scriba.adapters.model.client import ChatCompletionsModel, ModelError
 from scriba.evaluation.mensura import write_synthetic_suite
 from scriba.evaluation.report import RunResult, render
 from scriba.evaluation.runner import APPROACHES, SYNTHETIC_FIELDS, cord_docs, run, synthetic_docs
+from scriba.settings import get_settings
 
 
 def main() -> None:
@@ -36,8 +38,20 @@ def main() -> None:
     if a.limit:
         datasets = {k: v[: a.limit] for k, v in datasets.items()}
 
+    names = a.approaches.split(",")
+    if any(n != "baseline" for n in names):
+        s = get_settings()
+        try:
+            offered = ChatCompletionsModel.from_settings(s).list_models()
+        except ModelError as exc:
+            print(f"skipping model approaches: {exc}. Report shows TBD for them.", flush=True)
+            names = [n for n in names if n == "baseline"]
+        else:
+            if s.model_name not in offered:
+                raise SystemExit(f"model {s.model_name!r} is not offered by {s.model_base_url}")
+
     results: list[RunResult] = []
-    for name in a.approaches.split(","):
+    for name in names:
         for ds, docs in datasets.items():
             print(f"running {name} on {ds}/{a.split}: {len(docs)} documents", flush=True)
             results.append(RunResult(name, ds, a.split, command, run(name, docs, a.workers)))

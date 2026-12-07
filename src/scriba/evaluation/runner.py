@@ -10,11 +10,16 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
 
-from scriba.adapters.document.text import image_text, pdf_text
+from scriba.adapters.document.text import PageText, image_text, pdf_text
+from scriba.adapters.model.client import ChatCompletionsModel, TextModel
+from scriba.application.extract import extract_single_pass
 from scriba.baseline.ocr_rules import extract as baseline_extract
 from scriba.datasets import cord
 from scriba.domain.schema import SCALAR_FIELDS, Invoice
+from scriba.domain.tax import load_tax_rules
+from scriba.domain.validate import validate
 from scriba.evaluation.compare import LINE_ITEMS, compare
+from scriba.settings import get_settings
 
 SYNTHETIC_FIELDS: tuple[str, ...] = (*SCALAR_FIELDS, LINE_ITEMS)
 
@@ -46,23 +51,60 @@ class Outcome:
     tags: dict[str, str]
     pages: int
     latency_s: float
-    cost_usd: Decimal
+    cost_usd: Decimal | None  # None = price unknown
     fields: dict[str, bool]
     prediction: Invoice
     truth: Invoice
     error: str | None = None
+    checks: dict[str, str] = field(default_factory=dict)  # rule -> pass|fail|skipped
+    tokens_in: int = 0
+    tokens_out: int = 0
+    extraction_failed: bool = False  # no schema-valid output: would go to review as failed
 
 
-Approach = Callable[[bytes, str], tuple[Invoice, int, Decimal]]
+@dataclass(frozen=True)
+class ApproachResult:
+    invoice: Invoice | None  # None = extraction failed
+    pages: int
+    cost_usd: Decimal | None
+    tokens_in: int = 0
+    tokens_out: int = 0
 
 
-def baseline(data: bytes, media_type: str) -> tuple[Invoice, int, Decimal]:
-    """Approach 1. Returns (prediction, pages, cost)."""
-    pages = pdf_text(data) if media_type == "application/pdf" else image_text(data)
-    return baseline_extract("\n".join(p.text for p in pages)), len(pages), Decimal(0)
+Approach = Callable[[bytes, str], ApproachResult]
 
 
-APPROACHES: dict[str, Approach] = {"baseline": baseline}
+def _pages(data: bytes, media_type: str) -> list[PageText]:
+    return pdf_text(data) if media_type == "application/pdf" else image_text(data)
+
+
+def baseline(data: bytes, media_type: str) -> ApproachResult:
+    """Approach 1: OCR + rules."""
+    pages = _pages(data, media_type)
+    return ApproachResult(
+        baseline_extract("\n".join(p.text for p in pages)), len(pages), Decimal(0)
+    )
+
+
+_MODEL: TextModel | None = None
+
+
+def _model() -> TextModel:
+    global _MODEL  # one HTTP client per worker process
+    if _MODEL is None:
+        _MODEL = ChatCompletionsModel.from_settings(get_settings())
+    return _MODEL
+
+
+def single_pass(data: bytes, media_type: str) -> ApproachResult:
+    """Approach 2: the model reads the document text once (ADR 0011)."""
+    pages = _pages(data, media_type)
+    ex = extract_single_pass(pages, _model())
+    t_in, t_out = ex.tokens
+    return ApproachResult(ex.invoice, len(pages), ex.cost_usd, t_in, t_out)
+
+
+APPROACHES: dict[str, Approach] = {"baseline": baseline, "single_pass": single_pass}
 
 
 def synthetic_docs(root: Path, split: str) -> Iterator[EvalDoc]:
@@ -94,16 +136,20 @@ def _run_one(args: tuple[str, EvalDoc]) -> Outcome:
     name, doc = args
     approach = APPROACHES[name]
     start = time.perf_counter()
+    error = None
     try:
-        pred, pages, cost = approach(doc.read(), doc.media_type)
-        error = None
+        res = approach(doc.read(), doc.media_type)
     except Exception as exc:  # an approach failure is a scored miss, not a crash
-        pred, pages, cost, error = Invoice(), 1, Decimal(0), f"{type(exc).__name__}: {exc}"
+        res = ApproachResult(None, 1, None)
+        error = type(exc).__name__  # no message: it could contain document text
     latency = time.perf_counter() - start
+    pred = res.invoice or Invoice(currency=None)
+    checks = {c.rule: c.status.value for c in validate(pred, load_tax_rules())}
     return Outcome(
-        doc_id=doc.id, source=doc.source, tags=doc.tags, pages=pages, latency_s=latency,
-        cost_usd=cost, fields=compare(pred, doc.truth, doc.fields), prediction=pred,
-        truth=doc.truth, error=error,
+        doc_id=doc.id, source=doc.source, tags=doc.tags, pages=res.pages, latency_s=latency,
+        cost_usd=res.cost_usd, fields=compare(pred, doc.truth, doc.fields), prediction=pred,
+        truth=doc.truth, error=error, checks=checks, tokens_in=res.tokens_in,
+        tokens_out=res.tokens_out, extraction_failed=res.invoice is None,
     )  # fmt: skip
 
 

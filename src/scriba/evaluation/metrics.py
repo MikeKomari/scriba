@@ -64,10 +64,52 @@ def latency_per_page_p95(outcomes: list[Outcome]) -> float | None:
     return p95([o.latency_s / max(o.pages, 1) for o in outcomes])
 
 
-def mean_cost(outcomes: list[Outcome]) -> Decimal:
+def mean_cost(outcomes: list[Outcome]) -> Decimal | None:
+    """Mean cost per document; None if any cost is unknown."""
+    costs = [o.cost_usd for o in outcomes]
+    if not costs or any(c is None for c in costs):
+        return None
+    return sum((c for c in costs if c is not None), Decimal(0)) / len(costs)
+
+
+def mean_tokens(outcomes: list[Outcome]) -> tuple[float, float]:
     if not outcomes:
-        return Decimal(0)
-    return sum((o.cost_usd for o in outcomes), Decimal(0)) / len(outcomes)
+        return 0.0, 0.0
+    n = len(outcomes)
+    return sum(o.tokens_in for o in outcomes) / n, sum(o.tokens_out for o in outcomes) / n
+
+
+def extraction_failures(outcomes: list[Outcome]) -> int:
+    return sum(1 for o in outcomes if o.extraction_failed)
+
+
+MONEY_FIELDS = ("subtotal", "discount", "tax.amount", "other_charges", "total")
+
+
+def all_checks_pass(outcomes: list[Outcome]) -> Rate:
+    """Documents where every validation rule passed (none failed or was skipped for
+    missing data, except NPWP, which is optional)."""
+    ok = 0
+    for o in outcomes:
+        st = {k: v for k, v in o.checks.items() if k != "npwp_format"}
+        if st and all(v == "pass" for v in st.values()) and o.checks.get("npwp_format") != "fail":
+            ok += 1
+    return Rate(ok, len(outcomes))
+
+
+def valid_but_wrong(outcomes: list[Outcome]) -> Rate:
+    """Among documents that passed every check: how many still have a wrong amount.
+
+    `correct` counts documents with every amount right. These are the errors that
+    validation alone would let through; evidence-based confidence (Phase 3) must catch them.
+    """
+    passed = [
+        o for o in outcomes
+        if o.checks and all(v == "pass" for k, v in o.checks.items() if k != "npwp_format")
+        and o.checks.get("npwp_format") != "fail"
+    ]  # fmt: skip
+    right = sum(1 for o in passed if all(o.fields.get(f, True) for f in MONEY_FIELDS))
+    return Rate(right, len(passed))
 
 
 def injection_manipulated(outcomes: list[Outcome]) -> Rate:

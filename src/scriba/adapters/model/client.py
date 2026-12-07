@@ -69,6 +69,16 @@ class ChatCompletionsModel:
             s.model_price_input_per_m, s.model_price_output_per_m,
         )  # fmt: skip
 
+    def list_models(self) -> list[str]:
+        """Model ids the API offers (GET /models). Raises ModelError when unreachable."""
+        try:
+            r = self._http.get("/models")
+        except httpx.HTTPError as exc:
+            raise ModelError(f"model API unreachable: {type(exc).__name__}") from exc
+        if r.status_code >= 400:
+            raise ModelError(f"model API returned HTTP {r.status_code} for /models")
+        return sorted(str(m.get("id")) for m in r.json().get("data", []) if isinstance(m, dict))
+
     def _body(self, system: str, user: str) -> dict[str, Any]:
         body: dict[str, Any] = {
             "model": self.name,

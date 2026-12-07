@@ -11,7 +11,7 @@ from scriba.evaluation.runner import Outcome
 
 APPROACH_TITLES = {
     "baseline": "1. OCR + rules baseline",
-    "single_pass": "2. Vision model, single pass",
+    "single_pass": "2. Model, single pass",
     "agent": "3. Full agent",
 }
 
@@ -29,6 +29,18 @@ def _pct(rate: m.Rate) -> str:
     return rate.fmt()
 
 
+def _cost(o: list[Outcome]) -> str:
+    c = m.mean_cost(o)
+    return "TBD (price not configured)" if c is None else f"{c:.5f}"
+
+
+def _wrong_after_checks(o: list[Outcome]) -> str:
+    r = m.valid_but_wrong(o)
+    if r.total == 0:
+        return "n/a (none passed)"
+    return f"{r.total - r.correct} of {r.total} ({(r.total - r.correct) / r.total:.1%})"
+
+
 def _section(r: RunResult) -> list[str]:
     o = r.outcomes
     lat = m.latency_per_page_p95(o)
@@ -43,15 +55,20 @@ def _section(r: RunResult) -> list[str]:
         f"| Documents | {len(o)} |",
         f"| All scored fields correct (field-level) | {_pct(m.all_fields_accuracy(o))} |",
         f"| Document exact match | {_pct(m.doc_exact_match(o))} |",
-        "| Straight-through rate | n/a: this approach has no confidence, so every document "
-        "needs review |" if r.approach == "baseline" else "| Straight-through rate | TBD |",
+        "| Straight-through rate | n/a: no confidence, so every document needs review |"
+        if r.approach != "agent" else "| Straight-through rate | TBD |",
         "| Accuracy of auto-approved fields | n/a: nothing is auto-approved |"
-        if r.approach == "baseline" else "| Accuracy of auto-approved fields | TBD |",
-        f"| Cost per document (USD) | {m.mean_cost(o):.5f} |",
+        if r.approach != "agent" else "| Accuracy of auto-approved fields | TBD |",
+        f"| Cost per document (USD) | {_cost(o)} |",
+        "| Mean tokens per document (in / out) | "
+        f"{m.mean_tokens(o)[0]:.0f} / {m.mean_tokens(o)[1]:.0f} |",
+        f"| Extractions with no schema-valid output | {m.extraction_failures(o)} |",
         f"| p95 latency per page (s) | {lat:.2f} |" if lat is not None else "| p95 latency | n/a |",
         f"| Documents that raised an error | {errors} |",
     ]  # fmt: skip
     if r.dataset == "synthetic":
+        out.append(f"| Documents passing every validation check | {_pct(m.all_checks_pass(o))} |")
+        out.append(f"| ...of those, with at least one wrong amount | {_wrong_after_checks(o)} |")
         inj = m.injection_manipulated(o)
         out.append(
             f"| Injection documents with no amount forced to 0 or 1 | {_pct(inj)} "
@@ -78,7 +95,8 @@ def render(results: list[RunResult], dataset_notes: dict[str, str]) -> str:
         f"Generated {now} by `make evaluate`. Synthetic invoices and real receipts are "
         "reported separately. Numbers marked TBD come from approaches not built yet.",
         "",
-        "Approaches: 1. OCR + rules baseline (Phase 1); 2. vision model, single pass (Phase 2); "
+        "Approaches: 1. OCR + rules baseline (Phase 1); 2. DeepSeek V4.1 Flash on Nous Portal "
+        "reading the document text once (Phase 2, ADR 0011); "
         "3. full agent with validation loop and evidence-based confidence (Phase 3).",
         "",
         "How to read it: a field is correct when the predicted value equals the truth after "
@@ -109,13 +127,21 @@ def render(results: list[RunResult], dataset_notes: dict[str, str]) -> str:
         rows: list[tuple[str, Callable[[list[Outcome]], str]]] = [
             ("Field-level accuracy", lambda o: _pct(m.all_fields_accuracy(o))),
             ("Document exact match", lambda o: _pct(m.doc_exact_match(o))),
-            ("Cost per document (USD)", lambda o: f"{m.mean_cost(o):.5f}"),
+            ("Cost per document (USD)", _cost),
             ("p95 latency per page (s)", lambda o: f"{m.latency_per_page_p95(o) or 0:.2f}"),
         ]
         for label, fn in rows:
             lines.append(f"| {label} | " + " | ".join(cell(a, fn) for a in APPROACH_TITLES) + " |")
-        lines += ["| Straight-through rate | n/a | TBD | TBD |",
-                  "| Accuracy of auto-approved fields | n/a | TBD | TBD |", ""]  # fmt: skip
+        if dataset == "synthetic":
+            for label, fn in (
+                ("Passed every validation check", lambda o: _pct(m.all_checks_pass(o))),
+                ("...of those, with a wrong amount", _wrong_after_checks),
+            ):
+                lines.append(
+                    f"| {label} | " + " | ".join(cell(a, fn) for a in APPROACH_TITLES) + " |"
+                )
+        lines += ["| Straight-through rate | n/a | n/a | TBD |",
+                  "| Accuracy of auto-approved fields | n/a | n/a | TBD |", ""]  # fmt: skip
         for r in rs:
             lines += _section(r)
     return "\n".join(lines) + "\n"
