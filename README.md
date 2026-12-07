@@ -2,7 +2,7 @@
 
 Scriba (Latin for *scribe, clerk*) turns invoice PDFs and scans into checked, structured data, so an operations team stops retyping invoices into their ERP by hand. A vision model reads each invoice, code checks the numbers, and only invoices Scriba can vouch for skip human review. Its one hard rule: **never auto-approve a wrong number.**
 
-> **Privacy:** page images are sent to an external model API (Google Gemini). Do not upload documents you are not allowed to share with that provider. Logs never contain document content or account numbers.
+> **Privacy:** page images are sent to an external model API: DeepSeek V4.1 Flash, reached through OpenRouter, which forwards each request to a third-party host that may be outside Indonesia ([ADR 0010](docs/adr/0010-deepseek-via-openrouter.md)). Do not upload documents you are not allowed to share with those providers. Logs never contain document content or account numbers.
 
 ## Architecture at a glance
 
@@ -11,7 +11,7 @@ flowchart LR
     uploader([Uploader]) -- "uploads PDFs and scans (browser)" --> scriba
     reviewer([Reviewer]) -- "checks and corrects queued invoices (browser)" --> scriba
     scriba["Scriba<br/>(invoice extraction with human review)"]
-    scriba -- "page images + schema (HTTPS/JSON)" --> model{{"Vision model API<br/>(Gemini, external)"}}
+    scriba -- "page images + schema (HTTPS/JSON)" --> model{{"Vision model API<br/>(DeepSeek V4.1 Flash via OpenRouter)"}}
     model -- "schema-shaped JSON" --> scriba
     scriba -- "approved invoices (signed webhook)" --> erp["ERP"]
     erp -- "pulls exports CSV/JSON (optional)" --> scriba

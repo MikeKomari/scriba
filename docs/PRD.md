@@ -94,4 +94,4 @@ The owner asked for sensible defaults; each can be changed later through config 
 ## Open questions
 
 1. Mensura suite format and Catena event API (both repos empty).
-2. Gemini model and second-pass model (chosen with Phase 2 numbers).
+2. Second-pass model and pinned OpenRouter providers (chosen with Phase 2 numbers).

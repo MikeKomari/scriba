@@ -23,7 +23,7 @@ def test_catena_needs_both_values() -> None:
 
 
 def test_secrets_are_not_printed() -> None:
-    s = Settings(_env_file=None, gemini_api_key="super-secret")
+    s = Settings(_env_file=None, openrouter_api_key="super-secret")
     assert "super-secret" not in repr(s)
 
 

@@ -46,13 +46,13 @@ Migrations are additive in v1, so the previous version runs against the newer sc
 - **Symptom:** documents stay "processing" for long, then become `failed`; traces show model errors.
 - **Check:** recent trace errors on a failed document's detail page; provider status page; worker logs for HTTP status codes.
 - **Fix:** if rate-limited, lower worker count; if the provider is down, wait. Jobs retry automatically. Once the provider recovers, re-queue `failed` documents *(command from Phase 4)*.
-- **Roll back if the fix fails:** switch `MODEL_PROVIDER`/`GEMINI_MODEL` to a known-good model and restart the worker.
+- **Roll back if the fix fails:** switch `MODEL_NAME` to a known-good model and restart the worker.
 - **Escalate to:** the project owner.
 
 ## Secrets missing or expired
 
 - **Symptom:** every model call fails with 401/403; webhook receiver rejects signatures; UI login fails.
-- **Check:** confirm the variables are set (not their values): `docker compose exec worker env | cut -d= -f1 | grep -E 'GEMINI_API_KEY|WEBHOOK_SECRET|API_TOKEN'` *(from Phase 5)*.
+- **Check:** confirm the variables are set (not their values): `docker compose exec worker env | cut -d= -f1 | grep -E 'OPENROUTER_API_KEY|WEBHOOK_SECRET|API_TOKEN'` *(from Phase 5)*.
 - **Fix:** put the new value in `.env` (never commit it) and restart the affected service.
 - **Roll back if the fix fails:** restore the previous key if it is still valid.
 - **Escalate to:** whoever owns the provider account.

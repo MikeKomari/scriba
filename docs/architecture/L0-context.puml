@@ -6,7 +6,7 @@ skinparam shadowing false
 actor "Uploader\n(operations staff)" as uploader
 actor "Reviewer" as reviewer
 rectangle "Scriba\n(invoice extraction with human review)" as scriba #LightBlue
-cloud "Vision model API\n(Gemini, external)" as model
+cloud "Vision model API\n(DeepSeek V4.1 Flash\nvia OpenRouter, external)" as model
 rectangle "ERP\n(customer system)" as erp
 rectangle "Catena Audit\n(optional)" as catena
 

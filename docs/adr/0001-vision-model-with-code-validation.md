@@ -1,6 +1,6 @@
 # 0001. Extract with a vision model and check with code, instead of training a layout model
 
-- **Status:** Accepted
+- **Status:** Accepted (provider choice amended by [0010](0010-deepseek-via-openrouter.md))
 - **Date:** 2026-12-07
 
 ## Context

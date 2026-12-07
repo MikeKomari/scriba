@@ -21,7 +21,7 @@ In scope and out of scope: see [PRD](PRD.md#scope). Non-goals for the design: hi
 |---|---|---|---|
 | Domain | Invoice schema, normalisers, validation rules, confidence rules, routing rules. Pure functions, no I/O. | Python, pydantic | `src/scriba/domain/` |
 | Application | Processing pipeline, agent loop, review use cases, export building | Python | `src/scriba/application/` |
-| Model provider | `VisionModel` interface; Gemini adapter; schema-constrained output | Python | `src/scriba/adapters/model/` |
+| Model provider | `VisionModel` interface; OpenRouter (OpenAI-compatible) adapter, DeepSeek V4.1 Flash by default; schema-constrained output | Python | `src/scriba/adapters/model/` |
 | Document tools | Render pages (pypdfium2), text layer (pdfplumber), OCR words and boxes (Tesseract `ind`+`eng`), QR (pyzbar or zxing-cpp), deskew (OpenCV) | Python | `src/scriba/adapters/document/` |
 | Agent tools | `validate`, `ocr_region`, `decode_qr`, `lookup_vendor`, `calc` (safe arithmetic parser, no `eval`). Read-only. | Python | `src/scriba/application/tools/` |
 | Persistence | Repositories, job queue, outbox | PostgreSQL | `src/scriba/adapters/db/` |
@@ -161,5 +161,5 @@ See the [ADR index](adr/README.md).
 ## Open questions
 
 1. PPN rate and tax base rules: verify and cite in Phase 1.
-2. Gemini model and second-pass model: choose with Phase 2 numbers.
+2. Second-pass model and pinned OpenRouter providers: choose with Phase 2 numbers.
 3. Mensura suite format and Catena event API: both repos are empty; provisional formats until agreed.

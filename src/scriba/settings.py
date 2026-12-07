@@ -19,10 +19,11 @@ class Settings(BaseSettings):
     database_url: str = "postgresql://scriba:scriba@localhost:5432/scriba"
     storage_dir: Path = Path("./storage")
 
-    # Vision model (behind a provider interface; Gemini first, see ADR 0001)
-    model_provider: str = "gemini"
-    gemini_api_key: SecretStr | None = None
-    gemini_model: str | None = None  # chosen and pinned in Phase 2
+    # Vision model (behind a provider interface; ADR 0001, provider per ADR 0010)
+    model_provider: str = "openrouter"
+    openrouter_api_key: SecretStr | None = None
+    openrouter_base_url: str = "https://openrouter.ai/api/v1"
+    model_name: str = "deepseek/deepseek-v4.1-flash"
     second_pass_model: str | None = None  # None = same model, different prompt
 
     # Agent loop (ADR 0003)
