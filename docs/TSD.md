@@ -103,7 +103,7 @@ Failures: a model or API error is retried with exponential back-off up to `WORKE
 
 ### Export format (ERP-ready)
 
-CSV: one row per line item, invoice-level fields repeated, amounts as plain decimals with `.` as separator, dates as `YYYY-MM-DD`, currency as ISO 4217. JSON: one object per invoice in the schema. The column list is fixed in the OpenAPI contract (Phase 4). OPEN QUESTION: target ERP column names (PRD open question 2).
+CSV: one row per line item, invoice-level fields repeated, amounts as plain decimals with `.` as separator, dates as `YYYY-MM-DD`, currency as ISO 4217. JSON: one object per invoice in the schema. The column list is fixed in the OpenAPI contract (Phase 4).
 
 ## Non-functional requirements
 
@@ -113,9 +113,9 @@ CSV: one row per line item, invoice-level fields repeated, amounts as plain deci
 | Prompt-injection cases handled safely | 100% | Evaluation, `critical` cases |
 | p95 latency per page | OPEN QUESTION: measure in Phase 2 from trace latencies | `trace_steps.latency_ms` |
 | Cost per document | OPEN QUESTION: measure in Phase 2 from tokens × provider price | `trace_steps.cost_usd` |
-| Throughput | OPEN QUESTION: needs docs/day target (PRD open question 1); measure docs/minute per worker | worker metrics |
+| Throughput | 1,000 documents a day (default); measure docs/minute per worker | worker metrics |
 | Availability | Single machine, best effort. Uploads keep working when the model API is down (jobs wait and retry). | `/readyz` |
-| Upload limit | OPEN QUESTION: proposed 20 MB and 50 pages per file | API validation |
+| Upload limit | 20 MB and 50 pages per file | API validation |
 
 ## Security
 
@@ -162,7 +162,4 @@ See the [ADR index](adr/README.md).
 
 1. PPN rate and tax base rules: verify and cite in Phase 1.
 2. Gemini model and second-pass model: choose with Phase 2 numbers.
-3. Required fields for auto-approval (PRD open question 6).
-4. Mensura suite format and Catena event API: both repos are empty; provisional formats until agreed.
-5. Upload limits (size, pages) and expected volume.
-6. ERP CSV column names.
+3. Mensura suite format and Catena event API: both repos are empty; provisional formats until agreed.

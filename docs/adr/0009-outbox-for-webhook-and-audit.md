@@ -1,6 +1,6 @@
 # 0009. Deliver webhooks and Catena audit events through an outbox table
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-07
 
 ## Context

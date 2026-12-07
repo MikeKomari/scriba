@@ -1,6 +1,6 @@
 # 0008. One Python codebase, run as two processes: API and worker
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-07
 
 ## Context

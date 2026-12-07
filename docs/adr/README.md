@@ -11,5 +11,5 @@ Accepted ADRs are binding. To change one, propose a new ADR that supersedes it.
 | [0005](0005-postgres-job-queue.md) | Use PostgreSQL as the job queue (SKIP LOCKED), not Redis or Kafka | Accepted | 2026-12-07 |
 | [0006](0006-idempotent-ingestion-by-hash.md) | Ingestion is idempotent by file hash | Accepted | 2026-12-07 |
 | [0007](0007-trace-every-agent-step.md) | Trace every agent step and show it in the review UI | Accepted | 2026-12-07 |
-| [0008](0008-modular-monolith-api-and-worker.md) | One Python codebase, run as two processes: API and worker | Proposed | 2026-12-07 |
-| [0009](0009-outbox-for-webhook-and-audit.md) | Deliver webhooks and Catena audit events through an outbox table | Proposed | 2026-12-07 |
+| [0008](0008-modular-monolith-api-and-worker.md) | One Python codebase, run as two processes: API and worker | Accepted | 2026-12-07 |
+| [0009](0009-outbox-for-webhook-and-audit.md) | Deliver webhooks and Catena audit events through an outbox table | Accepted | 2026-12-07 |

@@ -78,11 +78,20 @@ Operations staff type invoice details into the ERP by hand. It is slow and error
 | 4 | API, worker, web UI, demo mode, exports, webhook, Catena | — |
 | 5 | Docker Compose, `make demo`, CI with evaluation gate, docs refresh, final report | Owner approval |
 
+## Defaults decided at Phase 0 sign-off
+
+The owner asked for sensible defaults; each can be changed later through config or a new ADR.
+
+| Topic | Default | Why |
+|---|---|---|
+| Volume | Up to 1,000 documents a day, 1-2 workers | One operations team; model latency is the bottleneck, not the queue |
+| Upload limits | 20 MB and 50 pages per file | Covers multi-page invoices; blocks abuse |
+| ERP CSV | One row per line item, invoice fields repeated, `.` decimals, `YYYY-MM-DD` dates, ISO 4217 currency | Most ERP import templates take line-level rows |
+| Required fields for auto-approval | vendor name, invoice number, invoice date, currency, subtotal, tax amount, total; account number when present | These are what payment depends on |
+| Mensura | Provisional suite format written by Scriba until Mensura publishes one | `mensura` repo is still empty |
+| Catena | Client sends JSON events with bearer key; contract to be confirmed | `catena` repo is still empty |
+
 ## Open questions
 
-1. Target documents per day and peak upload size (drives worker count and NFRs).
-2. Which ERP format matters most (column names, one row per invoice or per line item)? Default: one row per line item with invoice fields repeated.
-3. Mensura's suite format: the `mensura` repository is empty today, so Scriba will write a provisional format to be aligned later.
-4. Catena Audit's event API: the `catena` repository is empty today, so the client contract is to be agreed.
-5. Which Gemini model and which second-pass model (decided with cost and accuracy numbers in Phase 2).
-6. Which fields are "required" for auto-approval? Proposed: vendor name, invoice number, invoice date, currency, subtotal, tax amount, total; plus account number when present.
+1. Mensura suite format and Catena event API (both repos empty).
+2. Gemini model and second-pass model (chosen with Phase 2 numbers).
