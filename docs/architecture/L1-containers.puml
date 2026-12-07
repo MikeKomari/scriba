@@ -14,7 +14,7 @@ package "Scriba (Docker Compose)" {
   folder "File store\nlocal volume,\nSHA-256 addressed" as files
 }
 
-cloud "Vision model API\n(DeepSeek V4.1 Flash\nvia OpenRouter)" as model
+cloud "Model API\n(DeepSeek V4.1 Flash\non Nous Portal)" as model
 rectangle "Catena Audit\n(optional)" as catena
 
 user --> ui : HTTPS, password session
@@ -24,7 +24,7 @@ api --> db : SQL: documents, reviews,\njobs (insert)
 api --> files : write upload, read page images
 worker --> db : SQL: claim job (SKIP LOCKED),\nwrite results, traces, outbox
 worker --> files : read file, write rendered pages
-worker --> model : HTTPS/JSON: page images, schema
+worker --> model : HTTPS/JSON: document text, schema
 worker --> erp : webhook POST (HMAC-signed)
 worker --> catena : audit events (best effort)
 

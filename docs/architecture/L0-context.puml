@@ -6,13 +6,13 @@ skinparam shadowing false
 actor "Uploader\n(operations staff)" as uploader
 actor "Reviewer" as reviewer
 rectangle "Scriba\n(invoice extraction with human review)" as scriba #LightBlue
-cloud "Vision model API\n(DeepSeek V4.1 Flash\nvia OpenRouter, external)" as model
+cloud "Model API\n(DeepSeek V4.1 Flash\non Nous Portal, external)" as model
 rectangle "ERP\n(customer system)" as erp
 rectangle "Catena Audit\n(optional)" as catena
 
 uploader --> scriba : uploads invoice PDFs and scans\n(browser, HTTPS)
 reviewer --> scriba : checks and corrects queued invoices\n(browser, HTTPS)
-scriba --> model : page images + schema\n(HTTPS/JSON)
+scriba --> model : document text + schema\n(HTTPS/JSON)
 model --> scriba : schema-shaped JSON
 scriba --> erp : approved invoices\n(webhook HTTPS/JSON, signed)
 erp --> scriba : pulls exports CSV/JSON\n(HTTPS, optional)
@@ -20,6 +20,6 @@ scriba --> catena : audit events\n(HTTPS, best effort)
 
 legend right
   Blue = the system being built
-  Cloud = external service that receives document images
+  Cloud = external service that receives document text
 endlegend
 @enduml

@@ -2,7 +2,7 @@
 
 ## Overview
 
-Scriba is a web app plus a background worker. A user uploads an invoice; the worker turns the page images into a fixed JSON structure using a vision model, checks the numbers with code, lets the model re-read only the fields that failed (twice at most), and scores each field's confidence from evidence. Code, not the model, then decides: approve automatically, or send to a person. Approved invoices leave as CSV/JSON or a signed webhook.
+Scriba is a web app plus a background worker. A user uploads an invoice; the worker reads the text of each page (from the PDF itself, or by OCR for scans) and has a language model turn it into a fixed JSON structure, checks the numbers with code, lets the model re-read only the fields that failed (twice at most), and scores each field's confidence from evidence. Code, not the model, then decides: approve automatically, or send to a person. Approved invoices leave as CSV/JSON or a signed webhook.
 
 Status today: Phase 0. Only the repo skeleton and these docs exist; everything below is the design to build. Section "Status by component" tracks what is real.
 
@@ -12,7 +12,7 @@ In scope and out of scope: see [PRD](PRD.md#scope). Non-goals for the design: hi
 
 ## Architecture
 
-- **L0 context** ([L0-context.puml](architecture/L0-context.puml)): users upload and review in a browser; Scriba sends page images to an external vision model, pushes approved invoices to the ERP by webhook (or the ERP pulls exports), and optionally logs audit events to Catena.
+- **L0 context** ([L0-context.puml](architecture/L0-context.puml)): users upload and review in a browser; Scriba sends document text to an external language model (DeepSeek V4.1 Flash on Nous Portal, ADR 0011), pushes approved invoices to the ERP by webhook (or the ERP pulls exports), and optionally logs audit events to Catena.
 - **L1 containers** ([L1-containers.puml](architecture/L1-containers.puml)): Next.js web UI → FastAPI API → PostgreSQL (data and job queue) and a local file store; a Python worker claims jobs, runs OCR, QR decoding and the agent loop, calls the model, and delivers outbox events. API and worker are the same Python package started two ways ([ADR 0008](adr/0008-modular-monolith-api-and-worker.md)).
 
 ## Components
@@ -21,7 +21,7 @@ In scope and out of scope: see [PRD](PRD.md#scope). Non-goals for the design: hi
 |---|---|---|---|
 | Domain | Invoice schema, normalisers, validation rules, confidence rules, routing rules. Pure functions, no I/O. | Python, pydantic | `src/scriba/domain/` |
 | Application | Processing pipeline, agent loop, review use cases, export building | Python | `src/scriba/application/` |
-| Model provider | `VisionModel` interface; OpenRouter (OpenAI-compatible) adapter, DeepSeek V4.1 Flash by default; schema-constrained output | Python | `src/scriba/adapters/model/` |
+| Model provider | `TextModel` interface; Nous Portal (OpenAI-compatible) adapter, DeepSeek V4.1 Flash by default (ADR 0011); schema-constrained output | Python | `src/scriba/adapters/model/` |
 | Document tools | Render pages (pypdfium2), text layer (pdfplumber), OCR words and boxes (Tesseract `ind`+`eng`), QR (pyzbar or zxing-cpp), deskew (OpenCV) | Python | `src/scriba/adapters/document/` |
 | Agent tools | `validate`, `ocr_region`, `decode_qr`, `lookup_vendor`, `calc` (safe arithmetic parser, no `eval`). Read-only. | Python | `src/scriba/application/tools/` |
 | Persistence | Repositories, job queue, outbox | PostgreSQL | `src/scriba/adapters/db/` |
@@ -125,7 +125,7 @@ CSV: one row per line item, invoice-level fields repeated, amounts as plain deci
 - **Uploads:** type checked by content (magic bytes), size and page limits, files never executed; PDFs rendered, not interpreted beyond pypdfium2/pdfplumber.
 - **Access:** single local user. The UI asks for `ADMIN_PASSWORD` and sets an HTTP-only, signed session cookie; the UI server calls the API with `API_TOKEN`. Secrets come from environment variables and are never logged (`SecretStr`).
 - **Sensitive data:** account numbers are masked in API responses and UI unless revealed; reveals are audited. Application logs carry IDs, statuses, durations and counts only, never document content or account numbers. Traces contain document content and are stored only in PostgreSQL.
-- **External processing:** page images are sent to the model provider. The README says so. Demo mode blocks real personal data by capping uploads and showing a warning.
+- **External processing:** document text (including account numbers) is sent to the model provider; page images are not. The README says so. Demo mode blocks real personal data by capping uploads and showing a warning.
 - **Webhook:** HMAC-SHA256 signature over the body with `WEBHOOK_SECRET`, timestamp header, stable event ID.
 - **Arithmetic tool:** `calc` uses a small parser for numbers and `+ - * / ( )`; no `eval`.
 
@@ -168,5 +168,5 @@ See the [ADR index](adr/README.md).
 
 ## Open questions
 
-1. Second-pass model and pinned OpenRouter providers: choose with Phase 2 numbers.
+1. Second-pass model: choose with Phase 2 numbers. Exact DeepSeek model id and image support: confirm against the live Nous Portal model list.
 2. Mensura suite format and Catena event API: both repos are empty; provisional formats until agreed.

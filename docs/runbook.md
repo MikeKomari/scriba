@@ -52,7 +52,7 @@ Migrations are additive in v1, so the previous version runs against the newer sc
 ## Secrets missing or expired
 
 - **Symptom:** every model call fails with 401/403; webhook receiver rejects signatures; UI login fails.
-- **Check:** confirm the variables are set (not their values): `docker compose exec worker env | cut -d= -f1 | grep -E 'OPENROUTER_API_KEY|WEBHOOK_SECRET|API_TOKEN'` *(from Phase 5)*.
+- **Check:** confirm the variables are set (not their values): `docker compose exec worker env | cut -d= -f1 | grep -E 'MODEL_API_KEY|WEBHOOK_SECRET|API_TOKEN'` *(from Phase 5)*.
 - **Fix:** put the new value in `.env` (never commit it) and restart the affected service.
 - **Roll back if the fix fails:** restore the previous key if it is still valid.
 - **Escalate to:** whoever owns the provider account.

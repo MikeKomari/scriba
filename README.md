@@ -1,8 +1,8 @@
 # Scriba
 
-Scriba (Latin for *scribe, clerk*) turns invoice PDFs and scans into checked, structured data, so an operations team stops retyping invoices into their ERP by hand. A vision model reads each invoice, code checks the numbers, and only invoices Scriba can vouch for skip human review. Its one hard rule: **never auto-approve a wrong number.**
+Scriba (Latin for *scribe, clerk*) turns invoice PDFs and scans into checked, structured data, so an operations team stops retyping invoices into their ERP by hand. A language model reads each invoice's text, code checks the numbers, and only invoices Scriba can vouch for skip human review. Its one hard rule: **never auto-approve a wrong number.**
 
-> **Privacy:** page images are sent to an external model API: DeepSeek V4.1 Flash, reached through OpenRouter, which forwards each request to a third-party host that may be outside Indonesia ([ADR 0010](docs/adr/0010-deepseek-via-openrouter.md)). Do not upload documents you are not allowed to share with those providers. Logs never contain document content or account numbers.
+> **Privacy:** the text of each document (from the PDF or from OCR), including bank account numbers, is sent to an external model API: DeepSeek V4.1 Flash on Nous Portal ([ADR 0011](docs/adr/0011-deepseek-on-nous-portal-reading-ocr-text.md)). Page images stay inside Scriba. Do not upload documents you are not allowed to share with that provider. Logs never contain document content or account numbers.
 
 ## Architecture at a glance
 
@@ -11,16 +11,16 @@ flowchart LR
     uploader([Uploader]) -- "uploads PDFs and scans (browser)" --> scriba
     reviewer([Reviewer]) -- "checks and corrects queued invoices (browser)" --> scriba
     scriba["Scriba<br/>(invoice extraction with human review)"]
-    scriba -- "page images + schema (HTTPS/JSON)" --> model{{"Vision model API<br/>(DeepSeek V4.1 Flash via OpenRouter)"}}
+    scriba -- "document text + schema (HTTPS/JSON)" --> model{{"Model API<br/>(DeepSeek V4.1 Flash on Nous Portal)"}}
     model -- "schema-shaped JSON" --> scriba
     scriba -- "approved invoices (signed webhook)" --> erp["ERP"]
     erp -- "pulls exports CSV/JSON (optional)" --> scriba
     scriba -. "audit events (best effort)" .-> catena["Catena Audit (optional)"]
 ```
 
-Legend: hexagon = external service that receives document images; dotted line = optional, never blocks processing. Detailed PlantUML versions are in [docs/architecture](docs/architecture/).
+Legend: hexagon = external service that receives document text; dotted line = optional, never blocks processing. Detailed PlantUML versions are in [docs/architecture](docs/architecture/).
 
-How a document flows: **upload → vision model fills a fixed schema → code validates (totals, dates, tax) → the model re-checks only the failing fields with read-only tools, twice at most → each field gets a confidence built from evidence → code routes: auto-approve or review queue → export.**
+How a document flows: **upload → text layer or OCR → the model fills a fixed schema → code validates (totals, dates, tax) → the model re-checks only the failing fields with read-only tools, twice at most → each field gets a confidence built from evidence → code routes: auto-approve or review queue → export.**
 
 ## Quick start
 
@@ -76,7 +76,7 @@ From `make evaluate` on 2026-12-07 (test splits). Only the baseline exists so fa
 | Approach | Synthetic invoices (170): field accuracy | Synthetic: all fields right | Real receipts (100): amount accuracy | Straight-through rate |
 |---|---|---|---|---|
 | 1. OCR + rules baseline | 84.2% | 11.8% | 20.1% | n/a (no confidence) |
-| 2. Vision model, single pass | TBD | TBD | TBD | TBD |
+| 2. Model, single pass | TBD | TBD | TBD | TBD |
 | 3. Full agent | TBD | TBD | TBD | TBD |
 
 Full breakdown by field, layout, scan severity and injection kind: `reports/evaluation.md` (generated, not committed).

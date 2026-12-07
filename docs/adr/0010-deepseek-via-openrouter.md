@@ -1,6 +1,6 @@
 # 0010. Use DeepSeek V4.1 Flash through OpenRouter as the first model provider
 
-- **Status:** Accepted
+- **Status:** Superseded by [0011](0011-deepseek-on-nous-portal-reading-ocr-text.md)
 - **Date:** 2026-12-07
 - **Amends:** [0001](0001-vision-model-with-code-validation.md) (only its provider choice; the decision to use a hosted vision model checked by code stands)
 

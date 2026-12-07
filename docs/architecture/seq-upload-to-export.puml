@@ -9,7 +9,7 @@ participant "API" as api
 database "PostgreSQL" as db
 participant "File store" as fs
 participant "Worker" as w
-participant "Vision model" as m
+participant "Model (Nous Portal)" as m
 participant "ERP" as erp
 
 Uploader -> ui : drop invoice.pdf
@@ -27,7 +27,7 @@ end
 w -> db : claim job FOR UPDATE SKIP LOCKED
 w -> fs : read file; render pages; read text layer
 w -> w : OCR words + boxes; decode QR; injection scan
-w -> m : pass A: page images + text + schema
+w -> m : pass A: document text (text layer or OCR) + schema
 m --> w : JSON
 w -> m : pass B: different prompt or model
 m --> w : JSON

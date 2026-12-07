@@ -19,11 +19,15 @@ class Settings(BaseSettings):
     database_url: str = "postgresql://scriba:scriba@localhost:5432/scriba"
     storage_dir: Path = Path("./storage")
 
-    # Vision model (behind a provider interface; ADR 0001, provider per ADR 0010)
-    model_provider: str = "openrouter"
-    openrouter_api_key: SecretStr | None = None
-    openrouter_base_url: str = "https://openrouter.ai/api/v1"
-    model_name: str = "deepseek/deepseek-v4.1-flash"
+    # Model (behind a provider interface; ADR 0001, provider and input per ADR 0011)
+    model_provider: str = "nous"
+    model_api_key: SecretStr | None = None
+    model_base_url: str = "https://inference-api.nousresearch.com/v1"
+    model_name: str = "deepseek/deepseek-v4.1-flash"  # confirm id against the live model list
+    # USD per million tokens, for cost tracking; None = unknown (cost reported as TBD)
+    model_price_input_per_m: Decimal | None = None
+    model_price_output_per_m: Decimal | None = None
+    model_timeout_s: float = Field(default=120.0, gt=0)
     second_pass_model: str | None = None  # None = same model, different prompt
 
     # Agent loop (ADR 0003)
