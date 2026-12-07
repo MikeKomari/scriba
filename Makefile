@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install lint typecheck test check db-up db-down up demo evaluate
+.PHONY: help install lint typecheck test check db-up db-down up demo data evaluate
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -31,5 +31,9 @@ up: ## Start the full stack (available from Phase 5)
 demo: ## Process the sample batch (available from Phase 5)
 	@echo "make demo: not built yet (Phase 5)"; exit 1
 
-evaluate: ## Write reports/evaluation.md (available from Phase 1)
-	@echo "make evaluate: not built yet (Phase 1)"; exit 1
+data: ## Build synthetic invoices and download CORD receipts into data/
+	@test -f data/synthetic/manifest.jsonl || uv run python -m scriba.datagen --seed 42 --n 400 --out data/synthetic
+	uv run python -c "from pathlib import Path; from scriba.datasets.cord import fetch; fetch(Path('data/cord'))"
+
+evaluate: data ## Write reports/evaluation.md (all built approaches, test split)
+	uv run python -m scriba.evaluation --split test
