@@ -44,6 +44,10 @@ class Settings(BaseSettings):
     admin_password: SecretStr | None = None
     api_token: SecretStr | None = None
 
+    # Uploads (PRD defaults)
+    max_upload_mb: int = Field(default=20, ge=1)
+    max_pages: int = Field(default=50, ge=1)
+
     # Demo mode
     demo_mode: bool = False
     demo_daily_upload_cap: int = Field(default=20, ge=0)
@@ -56,6 +60,15 @@ class Settings(BaseSettings):
     # Catena Audit (optional, never blocks processing)
     catena_endpoint: str | None = None
     catena_api_key: SecretStr | None = None
+
+    @property
+    def model_available(self) -> bool:
+        """False when no key is set: the worker falls back to the baseline (ADR 0012)."""
+        return bool(self.model_api_key and self.model_api_key.get_secret_value().strip())
+
+    @property
+    def webhook_configured(self) -> bool:
+        return bool(self.webhook_url and self.webhook_secret)
 
     @property
     def catena_enabled(self) -> bool:
