@@ -9,6 +9,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: System packages (OCR and QR decoding)
+        run: sudo apt-get update && sudo apt-get install -y tesseract-ocr tesseract-ocr-ind libzbar0
       - uses: astral-sh/setup-uv@v5
       - run: uv sync --frozen
       - run: make lint

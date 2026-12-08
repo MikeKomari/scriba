@@ -24,7 +24,7 @@ How a document flows: **upload → text layer or OCR → the model fills a fixed
 
 ## Quick start
 
-Requires Python 3.12, [uv](https://docs.astral.sh/uv/) and Docker.
+Requires Python 3.12, [uv](https://docs.astral.sh/uv/), Docker, Tesseract OCR with the Indonesian and English language packs, and the zbar library (on Debian or Ubuntu: `sudo apt-get install tesseract-ocr tesseract-ocr-ind libzbar0`).
 
 ```bash
 cp .env.example .env
@@ -42,7 +42,7 @@ make check
 make db-up
 ```
 
-Build the data and run the evaluation (about 3 minutes on 4 cores; needs Tesseract with the `ind` and `eng` language packs):
+Build the data and run the evaluation (about 3.5 minutes on 4 cores for the baseline):
 
 ```bash
 make evaluate
