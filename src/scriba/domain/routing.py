@@ -2,7 +2,9 @@
 
 A document is auto-approved only when nothing at all speaks against it:
 extraction succeeded, no injection flag, every validation check passed (a
-skipped check is not a pass), and every required field is `high`. Every other
+skipped check is not a pass), every required field is `high`, and no field at
+all (required or not) is contradicted by the QR code or the vendor master. The
+last rule catches a changed bank account, a classic invoice fraud. Every other
 case goes to review with the reasons a reviewer will see.
 """
 
@@ -11,7 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 
-from scriba.domain.confidence import FieldConfidence, Level
+from scriba.domain.confidence import FieldConfidence, Level, Signal
 from scriba.domain.injection import Flag
 from scriba.domain.schema import REQUIRED_FIELDS
 from scriba.domain.validate import Check, Status
@@ -28,6 +30,7 @@ class ReasonCode(StrEnum):
     CHECK_FAILED = "check_failed"
     CHECK_SKIPPED = "check_skipped"
     FIELD_NOT_HIGH = "field_not_high"
+    EVIDENCE_CONTRADICTION = "evidence_contradiction"
 
 
 @dataclass(frozen=True)
@@ -76,5 +79,11 @@ def route(
                 reasons.append(
                     Reason(ReasonCode.FIELD_NOT_HIGH, name, f"{fc.level.value}: {fc.explanation}")
                 )
+        for name, fc in confidence.items():
+            if Signal.EXTERNAL_CONTRADICTS in fc.signals:
+                reasons.append(
+                    Reason(ReasonCode.EVIDENCE_CONTRADICTION, name,
+                           "QR code or vendor list states a different value")
+                )  # fmt: skip
     decision = Decision.AUTO_APPROVE if not reasons else Decision.REVIEW
     return Route(decision, tuple(reasons))

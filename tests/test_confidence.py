@@ -189,6 +189,24 @@ def test_skipped_check_is_not_a_pass() -> None:
     assert ReasonCode.CHECK_SKIPPED in {x.code for x in r.reasons}  # type: ignore[attr-defined]
 
 
+def test_changed_bank_account_is_reviewed_even_though_not_required() -> None:
+    inv = _inv()
+    assert "payment.account_number" not in REQUIRED_FIELDS
+    listed = VendorMaster(
+        [VendorEntry("PT Sinar Jaya Abadi", "012345678901000", "BCA", "1111111111")]
+    )
+    checks = validate(inv.model_copy(update={}), TAX)
+    paid = inv.model_copy(
+        update={"payment": inv.payment.model_copy(update={"account_number": "1234567890"})}
+    )
+    conf = score(paid, checks, Evidence(PAGE, second_pass=paid, vendors=listed), RULES)
+    r = route(extraction_ok=True, checks=checks, confidence=conf, flags=[])
+    assert r.decision is Decision.REVIEW
+    assert [(x.code, x.subject) for x in r.reasons] == [
+        (ReasonCode.EVIDENCE_CONTRADICTION, "payment.account_number")
+    ]
+
+
 def test_failed_extraction_is_reviewed() -> None:
     r = route(extraction_ok=False, checks=[], confidence={}, flags=[])
     assert r.decision is Decision.REVIEW
