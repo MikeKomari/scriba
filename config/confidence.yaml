@@ -1,0 +1,45 @@
+# Evidence-based field confidence (ADR 0002, TSD "Processing pipeline" step 7).
+#
+# Each field gets a set of signals:
+#   rules_pass       every validation rule involving the field passed (at least one involves it)
+#   no_rules         no validation rule involves the field
+#   rules_skipped    a rule involving the field could not run (a value it needs is missing)
+#   rules_fail       a rule involving the field failed
+#   agree            the second extraction pass gave the same value
+#   in_text          the value can be found in the page text
+#   external_confirms     the QR code or vendor master states the same value
+#   external_contradicts  the QR code or vendor master states a different value
+#   missing          the value is null
+#
+# A level applies when the field has every signal in `all`, at least one in `any`
+# (if given) and none in `none`. Levels are tried high, then medium; else low.
+version: 1
+
+levels:
+  high:
+    all: [agree]
+    any: [in_text, external_confirms]
+    none: [rules_fail, rules_skipped, external_contradicts, missing]
+  medium:
+    any: [agree, in_text, external_confirms]
+    none: [rules_fail, external_contradicts, missing]
+
+# Calibration (scriba.domain.confidence.calibrate) tries these definitions of `high`
+# on the validation split, from strictest to most lenient, and picks the most
+# lenient one whose `high` fields reach the target accuracy (settings:
+# CONFIDENCE_TARGET_ACCURACY) with at least `min_support` fields. The result is
+# written into `levels.high` above by hand, with the run's command and numbers in
+# reports/evaluation.md, so a change is reviewed like any other.
+calibration:
+  min_support: 200
+  high_candidates:
+    - name: agree_text_and_external
+      all: [agree, in_text, external_confirms]
+      none: [rules_fail, rules_skipped, external_contradicts, missing]
+    - name: agree_and_text_or_external  # the starting rule above
+      all: [agree]
+      any: [in_text, external_confirms]
+      none: [rules_fail, rules_skipped, external_contradicts, missing]
+    - name: checked_and_text_or_external  # no second pass needed
+      any: [in_text, external_confirms]
+      none: [rules_fail, rules_skipped, external_contradicts, missing]
