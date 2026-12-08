@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       db:
-        image: postgres:16
+        image: postgres:17
         env:
           POSTGRES_USER: scriba
           POSTGRES_PASSWORD: scriba
@@ -29,6 +29,22 @@ jobs:
       - run: make lint
       - run: make typecheck
       - run: make test
+
+  evaluate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: System packages (OCR and QR decoding)
+        run: sudo apt-get update && sudo apt-get install -y tesseract-ocr tesseract-ocr-ind libzbar0
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --frozen
+      - run: make gate
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: evaluation-gate
+          path: reports/gate/evaluation.md
+          if-no-files-found: ignore
 
   ui:
     runs-on: ubuntu-latest
