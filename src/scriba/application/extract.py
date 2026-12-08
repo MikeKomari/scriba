@@ -99,7 +99,7 @@ def document_block(pages: list[PageText]) -> str:
 _FENCE = re.compile(r"^```(?:json)?\s*|\s*```$", re.MULTILINE)
 
 
-def _json_object(text: str) -> dict[str, Any]:
+def parse_json_object(text: str) -> dict[str, Any]:
     s = _FENCE.sub("", text.strip())
     start, end = s.find("{"), s.rfind("}")
     if start < 0 or end <= start:
@@ -180,7 +180,7 @@ def coerce(obj: dict[str, Any]) -> dict[str, Any]:
 
 
 def parse_reply(text: str) -> Invoice:
-    return Invoice.model_validate(coerce(_json_object(text)))
+    return Invoice.model_validate(coerce(parse_json_object(text)))
 
 
 def extract_single_pass(
