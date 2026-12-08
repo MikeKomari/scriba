@@ -25,15 +25,17 @@ def main() -> None:
     p.add_argument("--synthetic", type=Path, default=Path("data/synthetic"))
     p.add_argument("--cord", type=Path, default=Path("data/cord"))
     p.add_argument("--split", default="test")
+    p.add_argument("--datasets", default="synthetic,cord")
     p.add_argument("--limit", type=int, default=0, help="first N documents per dataset (0 = all)")
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--out", type=Path, default=Path("reports"))
     a = p.parse_args()
     command = "uv run python -m scriba.evaluation " + shlex.join(sys.argv[1:])
 
+    wanted = set(a.datasets.split(","))
     datasets = {
-        "synthetic": list(synthetic_docs(a.synthetic, a.split)),
-        "cord": list(cord_docs(a.cord, a.split)),
+        "synthetic": list(synthetic_docs(a.synthetic, a.split)) if "synthetic" in wanted else [],
+        "cord": list(cord_docs(a.cord, a.split)) if "cord" in wanted else [],
     }
     if a.limit:
         datasets = {k: v[: a.limit] for k, v in datasets.items()}
@@ -53,6 +55,8 @@ def main() -> None:
     results: list[RunResult] = []
     for name in names:
         for ds, docs in datasets.items():
+            if not docs:
+                continue
             print(f"running {name} on {ds}/{a.split}: {len(docs)} documents", flush=True)
             results.append(RunResult(name, ds, a.split, command, run(name, docs, a.workers)))
 

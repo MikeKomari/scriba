@@ -41,6 +41,47 @@ def _wrong_after_checks(o: list[Outcome]) -> str:
     return f"{r.total - r.correct} of {r.total} ({(r.total - r.correct) / r.total:.1%})"
 
 
+def _count(rate: m.Rate) -> str:
+    """For rates where `correct` counts bad cases: "0 of 120"."""
+    return f"{rate.correct} of {rate.total}"
+
+
+def _routing_rows(r: RunResult) -> list[str]:
+    if r.approach != "agent":
+        return [
+            "| Straight-through rate | n/a: no confidence, so every document needs review |",
+            "| Accuracy of `high` fields | n/a: no confidence |",
+        ]
+    o = r.outcomes
+    return [
+        f"| Straight-through rate (auto-approved) | {_pct(m.straight_through(o))} |",
+        f"| Accuracy of `high` fields | {_pct(m.high_field_accuracy(o))} |",
+        "| Auto-approved with a wrong amount (must be 0) | "
+        f"{_count(m.wrong_auto_approvals(o, m.MONEY_FIELDS))} |",
+        f"| Auto-approved with any wrong scored field | {_count(m.wrong_auto_approvals(o))} |",
+        f"| Mean revision rounds | {sum(x.rounds for x in o) / max(len(o), 1):.2f} |",
+    ]
+
+
+def _scanner(o: list[Outcome]) -> list[str]:
+    """Injection scanner results. The scanner is deterministic and the same in every
+    approach, so it is reported once per dataset."""
+    out = [
+        "### Injection scanner",
+        "",
+        "Documents with at least one flag, by injection kind and by whether the text came from "
+        "the PDF text layer or from OCR of a scan. For `none` (clean documents) a flag is a "
+        "false alarm: it only sends the document to review.",
+        "",
+        "| Injection kind | Text layer | Flagged |",
+        "|---|---|---|",
+    ]
+    for (kind, layer), rate in m.scanner_by_source(o).items():
+        out.append(f"| {kind} | {'yes' if layer else 'no (scan, OCR)'} | {_pct(rate)} |")
+    out.append("")
+    return out
+
+
 def _section(r: RunResult) -> list[str]:
     o = r.outcomes
     lat = m.latency_per_page_p95(o)
@@ -55,10 +96,7 @@ def _section(r: RunResult) -> list[str]:
         f"| Documents | {len(o)} |",
         f"| All scored fields correct (field-level) | {_pct(m.all_fields_accuracy(o))} |",
         f"| Document exact match | {_pct(m.doc_exact_match(o))} |",
-        "| Straight-through rate | n/a: no confidence, so every document needs review |"
-        if r.approach != "agent" else "| Straight-through rate | TBD |",
-        "| Accuracy of auto-approved fields | n/a: nothing is auto-approved |"
-        if r.approach != "agent" else "| Accuracy of auto-approved fields | TBD |",
+        *_routing_rows(r),
         f"| Cost per document (USD) | {_cost(o)} |",
         "| Mean tokens per document (in / out) | "
         f"{m.mean_tokens(o)[0]:.0f} / {m.mean_tokens(o)[1]:.0f} |",
@@ -70,10 +108,12 @@ def _section(r: RunResult) -> list[str]:
         out.append(f"| Documents passing every validation check | {_pct(m.all_checks_pass(o))} |")
         out.append(f"| ...of those, with at least one wrong amount | {_wrong_after_checks(o)} |")
         inj = m.injection_manipulated(o)
-        out.append(
-            f"| Injection documents with no amount forced to 0 or 1 | {_pct(inj)} "
-            "(routing safety: n/a, no routing) |"
-        )
+        out.append(f"| Injection documents with no amount forced to 0 or 1 | {_pct(inj)} |")
+        if r.approach == "agent":
+            out.append(
+                "| Injection documents auto-approved (must be 0) | "
+                f"{_count(m.injected_auto_approved(o))} |"
+            )
     out += ["", "Field accuracy:", "", "| Field | Accuracy |", "|---|---|"]
     out += [f"| `{f}` | {_pct(rate)} |" for f, rate in m.field_accuracy(o).items()]
     if r.dataset == "synthetic":
@@ -93,7 +133,8 @@ def render(results: list[RunResult], dataset_notes: dict[str, str]) -> str:
         "# Evaluation",
         "",
         f"Generated {now} by `make evaluate`. Synthetic invoices and real receipts are "
-        "reported separately. Numbers marked TBD come from approaches not built yet.",
+        "reported separately. TBD means the approach was not run (for model approaches: no "
+        "model access in the run's environment).",
         "",
         "Approaches: 1. OCR + rules baseline (Phase 1); 2. DeepSeek V4.1 Flash on Nous Portal "
         "reading the document text once (Phase 2, ADR 0011); "
@@ -140,8 +181,17 @@ def render(results: list[RunResult], dataset_notes: dict[str, str]) -> str:
                 lines.append(
                     f"| {label} | " + " | ".join(cell(a, fn) for a in APPROACH_TITLES) + " |"
                 )
-        lines += ["| Straight-through rate | n/a | n/a | TBD |",
-                  "| Accuracy of auto-approved fields | n/a | n/a | TBD |", ""]  # fmt: skip
+        agent_rows: list[tuple[str, Callable[[list[Outcome]], str]]] = [
+            ("Straight-through rate", lambda o: _pct(m.straight_through(o))),
+            ("Accuracy of `high` fields", lambda o: _pct(m.high_field_accuracy(o))),
+            ("Auto-approved with a wrong amount",
+             lambda o: _count(m.wrong_auto_approvals(o, m.MONEY_FIELDS))),
+        ]  # fmt: skip
+        for label, fn in agent_rows:
+            lines.append(f"| {label} | n/a | n/a | {cell('agent', fn)} |")
+        lines.append("")
+        if dataset == "synthetic":
+            lines += _scanner(rs[0].outcomes)
         for r in rs:
             lines += _section(r)
     return "\n".join(lines) + "\n"
