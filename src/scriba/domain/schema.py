@@ -84,6 +84,10 @@ REQUIRED_FIELDS: tuple[str, ...] = (
     "total",
 )
 
+# Fields that must be `high` when the document has a value for them (PRD defaults):
+# payment depends on the account number, but many receipts have none.
+REQUIRED_WHEN_PRESENT: tuple[str, ...] = ("payment.account_number",)
+
 # Scalar fields compared one by one in evaluation, in display order.
 SCALAR_FIELDS: tuple[str, ...] = (
     "vendor.name",

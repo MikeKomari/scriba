@@ -15,7 +15,7 @@ from enum import StrEnum
 
 from scriba.domain.confidence import FieldConfidence, Level, Signal
 from scriba.domain.injection import Flag
-from scriba.domain.schema import REQUIRED_FIELDS
+from scriba.domain.schema import REQUIRED_FIELDS, REQUIRED_WHEN_PRESENT
 from scriba.domain.validate import Check, Status
 
 
@@ -31,6 +31,8 @@ class ReasonCode(StrEnum):
     CHECK_SKIPPED = "check_skipped"
     FIELD_NOT_HIGH = "field_not_high"
     EVIDENCE_CONTRADICTION = "evidence_contradiction"
+    MODEL_UNAVAILABLE = "model_unavailable"
+    POSSIBLE_DUPLICATE = "possible_duplicate"
 
 
 @dataclass(frozen=True)
@@ -53,8 +55,11 @@ def route(
     confidence: dict[str, FieldConfidence],
     flags: list[Flag],
     required: tuple[str, ...] = REQUIRED_FIELDS,
+    required_when_present: tuple[str, ...] = REQUIRED_WHEN_PRESENT,
+    forced_reasons: tuple[Reason, ...] = (),
 ) -> Route:
-    reasons: list[Reason] = []
+    """`forced_reasons` always send the document to review (e.g. no model available)."""
+    reasons: list[Reason] = list(forced_reasons)
     if not extraction_ok:
         reasons.append(
             Reason(ReasonCode.EXTRACTION_FAILED, "extraction", "no valid extraction was produced")
@@ -76,6 +81,12 @@ def route(
             if fc is None:
                 reasons.append(Reason(ReasonCode.FIELD_NOT_HIGH, name, "confidence not scored"))
             elif fc.level is not Level.HIGH:
+                reasons.append(
+                    Reason(ReasonCode.FIELD_NOT_HIGH, name, f"{fc.level.value}: {fc.explanation}")
+                )
+        for name in required_when_present:
+            fc = confidence.get(name)
+            if fc is not None and Signal.MISSING not in fc.signals and fc.level is not Level.HIGH:
                 reasons.append(
                     Reason(ReasonCode.FIELD_NOT_HIGH, name, f"{fc.level.value}: {fc.explanation}")
                 )

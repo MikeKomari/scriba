@@ -202,9 +202,31 @@ def test_changed_bank_account_is_reviewed_even_though_not_required() -> None:
     conf = score(paid, checks, Evidence(PAGE, second_pass=paid, vendors=listed), RULES)
     r = route(extraction_ok=True, checks=checks, confidence=conf, flags=[])
     assert r.decision is Decision.REVIEW
-    assert [(x.code, x.subject) for x in r.reasons] == [
-        (ReasonCode.EVIDENCE_CONTRADICTION, "payment.account_number")
-    ]
+    assert {(x.code, x.subject) for x in r.reasons} == {
+        (ReasonCode.EVIDENCE_CONTRADICTION, "payment.account_number"),
+        (ReasonCode.FIELD_NOT_HIGH, "payment.account_number"),
+    }
+
+
+def test_account_number_must_be_high_when_present() -> None:
+    inv = _inv()
+    with_account = inv.model_copy(
+        update={"payment": inv.payment.model_copy(update={"account_number": "5555555555"})}
+    )
+    r = _route_for(with_account, with_account)  # not in the page text: only medium
+    assert r.decision is Decision.REVIEW  # type: ignore[attr-defined]
+    assert {x.subject for x in r.reasons} == {"payment.account_number"}  # type: ignore[attr-defined]
+
+
+def test_forced_reason_always_reviews() -> None:
+    from scriba.domain.routing import Reason
+
+    inv = _inv()
+    checks = validate(inv, TAX)
+    conf = score(inv, checks, Evidence(PAGE, second_pass=inv, vendors=MASTER), RULES)
+    forced = (Reason(ReasonCode.MODEL_UNAVAILABLE, "model", "no model key"),)
+    r = route(extraction_ok=True, checks=checks, confidence=conf, flags=[], forced_reasons=forced)
+    assert r.decision is Decision.REVIEW and r.reasons == forced
 
 
 def test_failed_extraction_is_reviewed() -> None:
