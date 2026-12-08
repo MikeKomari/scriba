@@ -7,6 +7,19 @@ on:
 jobs:
   python:
     runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgres:16
+        env:
+          POSTGRES_USER: scriba
+          POSTGRES_PASSWORD: scriba
+          POSTGRES_DB: scriba_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U scriba" --health-interval 5s --health-retries 10
+    env:
+      SCRIBA_TEST_DATABASE_URL: postgresql://scriba:scriba@localhost:5432/scriba_test
+      SCRIBA_REQUIRE_DB: "1"
     steps:
       - uses: actions/checkout@v4
       - name: System packages (OCR and QR decoding)

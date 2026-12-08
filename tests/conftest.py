@@ -28,6 +28,8 @@ def database_url() -> str:
         with psycopg.connect(TEST_DB, connect_timeout=2):
             pass
     except psycopg.OperationalError:
+        if os.environ.get("SCRIBA_REQUIRE_DB"):
+            raise  # CI must never skip the integration tests silently
         pytest.skip("PostgreSQL test database not reachable")
     migrate(TEST_DB)
     return TEST_DB
