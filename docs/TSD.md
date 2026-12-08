@@ -161,9 +161,10 @@ CSV: one row per line item, invoice-level fields repeated, amounts as plain deci
 
 ## Deployment and environments
 
-- Local and demo: Docker Compose with `db`, `api`, `worker`, `ui` (today `docker-compose.yml` has `db` only). One image for API and worker.
-- Commands: `make install`, `make check`, `make db-up`, `make data`, `make evaluate`, `make calibrate` exist now; `make up` and `make demo` are placeholders that exit with a message until Phase 5.
-- CI: GitHub Actions `.github/workflows/ci.yml` runs lint, typecheck and tests, with a PostgreSQL service so the integration tests run (they fail instead of skipping when `SCRIBA_REQUIRE_DB` is set). Evaluation gate added in Phase 5.
+- Local and demo: Docker Compose (`docker-compose.yml`) with `db` (PostgreSQL 17), `api`, `worker` and `ui`. One image for API and worker (`Dockerfile`: Python 3.12 slim, Tesseract `eng`+`ind`, zbar, non-root user); the UI has its own (`ui/Dockerfile`, Next.js standalone, non-root). Uploads live in the `storage` volume shared by API and worker; the database in `pgdata`. Ports are published on 127.0.0.1 only (`UI_PORT` 3000, `API_PORT` 8000, `DB_PORT` 5432). The API migrates the schema on start.
+- `make up` creates `.env` from `.env.example` on the first run (random `API_TOKEN` and `ADMIN_PASSWORD`, file mode 600), then `docker compose up -d --build --wait`. `make demo` runs `python -m scriba.demo` inside the API container: 12 synthetic invoices (seed 7) and their vendor list, uploaded through the API. `make down` stops the stack and keeps the volumes.
+- Accepting a 1.8 GB API/worker image because OpenCV, pyarrow and Tesseract dominate it and v1 runs on one machine; a slimmer image (pyarrow is needed only to load CORD for the evaluation) is a follow-up.
+- CI: GitHub Actions `.github/workflows/ci.yml` has three jobs. `python`: lint, typecheck and tests with a PostgreSQL service (integration tests fail instead of skipping when `SCRIBA_REQUIRE_DB` is set). `evaluate`: `make gate`, which rebuilds the synthetic set (seed 42, deterministic), runs the baseline on the test split and fails on the limits in `config/gate.yaml` (baseline field accuracy below 80%, any text-layer injection document not flagged, any clean document flagged; for model runs, any injection document auto-approved or given an injected amount). `ui`: typecheck, unit tests and production build.
 
 ## Rollback
 

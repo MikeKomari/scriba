@@ -24,31 +24,39 @@ How a document flows: **upload → text layer or OCR → the model fills a fixed
 
 ## Quick start
 
-Requires Python 3.12, [uv](https://docs.astral.sh/uv/), Docker, Tesseract OCR with the Indonesian and English language packs, and the zbar library (on Debian or Ubuntu: `sudo apt-get install tesseract-ocr tesseract-ocr-ind libzbar0`).
+Requires Docker with Compose v2 and `make`.
 
 ```bash
-cp .env.example .env
+make up
 ```
+
+The first run creates `.env` with a random API token and web password, prints the password, builds the images and starts PostgreSQL, the API, the worker and the web UI. Open http://localhost:3000 and sign in.
+
+```bash
+make demo
+```
+
+Generates 12 synthetic invoices (never real documents), loads their vendor list and uploads them; they appear in the Review queue in under a minute. Without `MODEL_API_KEY` in `.env` the model is off: fields are read by OCR and rules and every document goes to review ([ADR 0012](docs/adr/0012-baseline-fallback-without-model-access.md)). Add the key and run `make up` again to turn it on.
+
+`make down` stops everything; data stays in Docker volumes.
+
+### Development
+
+Also needs Python 3.12, [uv](https://docs.astral.sh/uv/), Node 22, Tesseract OCR with the Indonesian and English language packs, and the zbar library (on Debian or Ubuntu: `sudo apt-get install tesseract-ocr tesseract-ocr-ind libzbar0`).
 
 ```bash
 make install
 ```
 
 ```bash
-make check
-```
-
-```bash
 make db-up
 ```
 
-Build the data and run the evaluation (about 3.5 minutes on 4 cores for the baseline):
-
 ```bash
-make evaluate
+make check
 ```
 
-`make calibrate` tunes the confidence rules on the validation split (needs model access). `make up` and `make demo` print a message and exit until their phase is built.
+`make check` runs lint, types and tests for the Python code and the UI. `make gate` runs the evaluation gate CI uses (baseline accuracy floor and injection safety, about 2 minutes). `make evaluate` builds the data and writes `reports/evaluation.md` (about 3.5 minutes on 4 cores for the baseline). `make calibrate` tunes the confidence rules on the validation split (needs model access).
 
 ## Docs
 
@@ -60,14 +68,15 @@ make evaluate
 | [Failure modes](docs/failure-modes.md) | What breaks and what happens then |
 | [Runbook](docs/runbook.md) | What to do when it breaks |
 | [Data](docs/data.md) | Where test documents come from, licences, tax rules |
+| [Final report](docs/final-report.md) | What v1 delivers, what was measured, what is still TBD |
 
 ## Status
 
-Phase 4 of 5 done; Phase 5 in progress. The API, worker, database, web UI, review, exports, webhook and Catena outbox are built and tested against PostgreSQL with a fake model. Without a model key Scriba still runs: the OCR + rules baseline extracts and every document goes to review ([ADR 0012](docs/adr/0012-baseline-fallback-without-model-access.md)). Every model run (approaches 2 and 3, and confidence calibration) waits for Nous Portal access.
+All five phases are built. `make up && make demo` runs the whole stack in Docker; the API, worker, database, web UI, review, exports, webhook and Catena outbox are tested against PostgreSQL with a fake model. Without a model key Scriba still runs: the OCR + rules baseline extracts and every document goes to review ([ADR 0012](docs/adr/0012-baseline-fallback-without-model-access.md)). Every model run (approaches 2 and 3, and confidence calibration) waits for Nous Portal access.
 
 | Works today | Planned |
 |---|---|
-| Invoice schema v1 and Indonesian normalisers; PPN rules from config; seeded synthetic invoice generator (8 layouts, scan simulation, prompt-injection documents); CORD v2 receipt loader; OCR + rules baseline; validation rules; model client and single-pass extraction; injection scanner; read-only agent tools; bounded re-check loop; evidence-based confidence and calibration; code routing; step trace; HTTP API per `api/openapi.yaml`; web UI (upload, documents, review beside the page image, dashboard, exports, settings); worker with retries; review with corrections; CSV/JSON exports; signed webhook; `/metrics`; `make evaluate`, `make calibrate` | Live model runs and calibration (waiting for model access); Compose services, demo and delivery (Phase 5) |
+| Invoice schema v1 and Indonesian normalisers; PPN rules from config; seeded synthetic invoice generator (8 layouts, scan simulation, prompt-injection documents); CORD v2 receipt loader; OCR + rules baseline; validation rules; model client and single-pass extraction; injection scanner; read-only agent tools; bounded re-check loop; evidence-based confidence and calibration; code routing; step trace; HTTP API per `api/openapi.yaml`; web UI (upload, documents, review beside the page image, dashboard, exports, settings); worker with retries; review with corrections; CSV/JSON exports; signed webhook; `/metrics`; Docker Compose stack, `make up`, `make demo`; CI with an evaluation gate; `make evaluate`, `make calibrate` | Live model runs and calibration (waiting for model access) |
 
 ## Results
 

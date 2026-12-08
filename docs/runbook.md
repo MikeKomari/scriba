@@ -1,10 +1,10 @@
 # Runbook
 
-What to do when Scriba breaks. Status: Phase 4. API and worker exist (`uv run python -m scriba.entrypoints.api`, `uv run python -m scriba.entrypoints.worker`); Compose services for them arrive in Phase 5 and are marked *(from Phase 5)*. In the commands below, `$API` is the API address (default `http://localhost:8000`) and `$TOKEN` is `API_TOKEN`.
+What to do when Scriba breaks. Scriba runs as Docker Compose services `db`, `api`, `worker` and `ui` (`make up`). In the commands below, `$API` is the API address (default `http://localhost:8000`) and `$TOKEN` is `API_TOKEN`.
 
 ## Deploy
 
-*(from Phase 5)* On the host:
+On the host:
 
 ```bash
 git pull
@@ -14,12 +14,12 @@ git pull
 make up
 ```
 
-Confirm: `curl -fsS http://localhost:<api-port>/readyz` returns 200, and the Dashboard loads.
+`make up` waits until every service is healthy. Confirm: `curl -fsS $API/readyz` returns 200, and the Dashboard loads at http://localhost:3000. Logs: `docker compose logs --tail=100 api worker ui`.
 
 ## Roll back
 
 1. Check out the previous release tag: `git checkout <previous-tag>`.
-2. Run `make up` *(from Phase 5)*.
+2. Run `make up`.
 3. Confirm `/readyz` returns 200 and a test upload reaches a final status.
 4. If a bad release wrote wrong extractions, re-queue each affected document that is still `in_review` or `failed`:
 
@@ -59,15 +59,15 @@ Migrations are additive in v1, so the previous version runs against the newer sc
 
 - **Symptom:** every model call fails with 401/403; webhook receiver rejects signatures; UI login fails; API answers 401 to everything (`API_TOKEN` empty or different from the UI's).
 - **No model key at all** is not an outage: documents go to review with reason `model_unavailable` ([ADR 0012](adr/0012-baseline-fallback-without-model-access.md)).
-- **Check:** confirm the variables are set (not their values): `docker compose exec worker env | cut -d= -f1 | grep -E 'MODEL_API_KEY|WEBHOOK_SECRET|API_TOKEN'` *(from Phase 5)*.
-- **Fix:** put the new value in `.env` (never commit it) and restart the affected service.
+- **Check:** confirm the variables are set (not their values): `docker compose exec worker env | cut -d= -f1 | grep -E 'MODEL_API_KEY|WEBHOOK_SECRET|API_TOKEN'`.
+- **Fix:** put the new value in `.env` (never commit it) and run `make up` (Compose recreates the services whose settings changed). `API_TOKEN` and `ADMIN_PASSWORD` changes sign the web user out.
 - **Roll back if the fix fails:** restore the previous key if it is still valid.
 - **Escalate to:** whoever owns the provider account.
 
 ## Worker stuck or crashed
 
 - **Symptom:** documents stay "processing"; queue size grows on the dashboard.
-- **Check:** `curl -s $API/metrics | grep -E 'scriba_jobs|scriba_queue_oldest'`; `docker compose ps worker`; `docker compose logs --tail=200 worker` *(from Phase 5)*.
+- **Check:** `curl -s $API/metrics | grep -E 'scriba_jobs|scriba_queue_oldest'`; `docker compose ps worker`; `docker compose logs --tail=200 worker`.
 - **Fix:** `docker compose restart worker`. A claimed job is released when the dead worker's connection closes and is retried after its back-off; the attempt is already counted, so a document that crashes the worker every time ends `failed` after `WORKER_MAX_ATTEMPTS`.
 - **Roll back if the fix fails:** roll back to the previous release.
 - **Escalate to:** the project owner.
