@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
@@ -23,6 +24,7 @@ from scriba.domain.normalize import normalize_currency, normalize_npwp, parse_am
 from scriba.domain.schema import Invoice
 
 PROMPT_VERSION = "extract-v1"
+PROMPT_B_VERSION = "extract-b-v1"
 
 SYSTEM_PROMPT = """You extract data from one Indonesian or English business invoice or receipt.
 
@@ -68,6 +70,19 @@ Rules:
 - other_charges: stamp duty (Bea Meterai), service charge, rounding, added to the total.
 - vendor.npwp: digits only. payment.account_number: digits only.
 - line_items: one entry per printed item row, in order, across all pages."""
+
+
+# Pass B (ADR 0002 signal 2): same output contract, different reading order, so an
+# attention slip in one pass is unlikely to repeat in the other.
+SYSTEM_PROMPT_B = (
+    SYSTEM_PROMPT
+    + """
+
+Work in this order: first the totals block (subtotal, discount, DPP, PPN, other charges,
+total), then the header (vendor, NPWP, number, dates, buyer), then every line item, then
+payment details. Copy each value from the place it is printed; do not reuse a value you
+read elsewhere."""
+)
 
 
 @dataclass(frozen=True)
@@ -184,14 +199,22 @@ def parse_reply(text: str) -> Invoice:
 
 
 def extract_single_pass(
-    pages: list[PageText], model: TextModel, max_attempts: int = 2
+    pages: list[PageText],
+    model: TextModel,
+    max_attempts: int = 2,
+    system: str = SYSTEM_PROMPT,
+    on_reply: Callable[[str, str, ModelReply], None] | None = None,
 ) -> Extraction:
+    """One extraction pass. `on_reply(system, user, reply)` sees every model call (tracing).
+    A `ModelError` (API down after retries) propagates so the job can be retried."""
     user = document_block(pages)
     replies: list[ModelReply] = []
     errors: list[str] = []
     for _ in range(max_attempts):
-        reply = model.complete(SYSTEM_PROMPT, user)
+        reply = model.complete(system, user)
         replies.append(reply)
+        if on_reply is not None:
+            on_reply(system, user, reply)
         try:
             return Extraction(parse_reply(reply.text), replies, errors)
         except (ValueError, ValidationError) as exc:
