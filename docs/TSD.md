@@ -144,7 +144,7 @@ CSV: one row per line item, invoice-level fields repeated, amounts as plain deci
 
 - **Untrusted documents** ([ADR 0004](adr/0004-routing-by-code-untrusted-documents.md)): document text is data; the model has read-only tools and no say in routing; output is schema-checked.
 - **Uploads:** type checked by content (magic bytes), size and page limits, files never executed; PDFs rendered, not interpreted beyond pypdfium2/pdfplumber.
-- **Access:** single local user. The UI asks for `ADMIN_PASSWORD` and sets an HTTP-only, signed session cookie; the UI server calls the API with `API_TOKEN`. Secrets come from environment variables and are never logged (`SecretStr`).
+- **Access:** single local user. The UI asks for `ADMIN_PASSWORD` and sets an HTTP-only, signed, 12-hour session cookie (HMAC keyed by `API_TOKEN` and `ADMIN_PASSWORD`, so changing either signs everyone out). The browser never sees `API_TOKEN`: it calls the UI server's `/api/v1/...` proxy, which checks the session, refuses state-changing requests from another origin (CSRF), and adds the token. Accepting no login lockout because v1 has one local user; a failed sign-in waits 0.8 s. Secrets come from environment variables and are never logged (`SecretStr`).
 - **Sensitive data:** account numbers are masked in API responses and UI unless revealed; reveals are audited. Application logs carry IDs, statuses, durations and counts only, never document content or account numbers. Traces contain document content and are stored only in PostgreSQL.
 - **External processing:** document text (including account numbers) is sent to the model provider; page images are not. The README says so. Demo mode blocks real personal data by capping uploads and showing a warning.
 - **Webhook:** HMAC-SHA256 signature over the body with `WEBHOOK_SECRET`, timestamp header, stable event ID.
@@ -195,7 +195,7 @@ See the [ADR index](adr/README.md).
 | Bounded re-check loop, trace recorder, pipeline | Built (`src/scriba/application/agent.py`, `trace.py`, `pipeline.py`); tested with a scripted fake model only |
 | Database schema and migrations | Built (`src/scriba/adapters/db/`) |
 | API, worker, review, exports, webhook, Catena outbox, metrics | Built (`src/scriba/entrypoints/`, `src/scriba/application/`); integration tests against PostgreSQL with a fake model (`tests/test_api.py`) |
-| Web UI | Designed, not built |
+| Web UI | Built (`ui/`, Next.js); unit tests for formatting and highlight matching (`npm test`); checked end to end in a browser against a local API and worker without a model key |
 
 ## Open questions
 
