@@ -15,3 +15,4 @@ Accepted ADRs are binding. To change one, propose a new ADR that supersedes it.
 | [0009](0009-outbox-for-webhook-and-audit.md) | Deliver webhooks and Catena audit events through an outbox table | Accepted | 2026-12-07 |
 | [0010](0010-deepseek-via-openrouter.md) | Use DeepSeek V4.1 Flash through OpenRouter as the first model provider | Superseded by 0011 | 2026-12-07 |
 | [0011](0011-deepseek-on-nous-portal-reading-ocr-text.md) | Use DeepSeek V4.1 Flash on Nous Portal, reading the document's text instead of page images | Accepted | 2026-12-07 |
+| [0012](0012-baseline-fallback-without-model-access.md) | Without model access, extract with the OCR + rules baseline and send everything to review | Accepted | 2026-12-08 |
