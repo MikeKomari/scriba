@@ -1,11 +1,12 @@
 .DEFAULT_GOAL := help
-.PHONY: help install lint typecheck test check db-up db-down up demo data evaluate calibrate
+.PHONY: help install lint typecheck test ui-check check db-up db-down up demo data evaluate calibrate
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
 
-install: ## Install Python dependencies with uv
+install: ## Install Python and UI dependencies
 	uv sync
+	cd ui && npm ci --no-audit --no-fund
 
 lint: ## Ruff lint and format check
 	uv run ruff check .
@@ -17,7 +18,10 @@ typecheck: ## mypy strict on src/
 test: ## Run the test suite
 	uv run pytest
 
-check: lint typecheck test ## Everything CI runs
+ui-check: ## UI typecheck and unit tests
+	cd ui && npm run typecheck && npm test
+
+check: lint typecheck test ui-check ## Everything CI runs
 
 db-up: ## Start PostgreSQL only
 	docker compose up -d db
