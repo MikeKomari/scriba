@@ -35,3 +35,17 @@ def test_revision_rounds_capped_at_two() -> None:
 def test_demo_cost_cap_is_decimal() -> None:
     s = Settings(_env_file=None, demo_daily_cost_cap_usd="0.50")
     assert s.demo_daily_cost_cap_usd == Decimal("0.50")
+
+
+def test_empty_values_from_env_example_mean_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    # .env.example leaves optional settings empty; `make up` copies it as is.
+    for name in (
+        "MODEL_PRICE_INPUT_PER_M",
+        "MODEL_PRICE_OUTPUT_PER_M",
+        "MODEL_API_KEY",
+        "WEBHOOK_URL",
+    ):
+        monkeypatch.setenv(name, "")
+    s = Settings(_env_file=None)
+    assert s.model_price_input_per_m is None and s.model_api_key is None
+    assert not s.model_available and not s.webhook_configured
