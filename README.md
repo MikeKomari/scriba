@@ -63,11 +63,11 @@ make evaluate
 
 ## Status
 
-Phase 3 of 5 in progress. The agent loop, injection scanner, evidence-based confidence and routing are built and tested with a scripted fake model. Every model run (approaches 2 and 3, and confidence calibration) waits for Nous Portal access.
+Phase 4 of 5 in progress. The API, worker, database, review, exports, webhook and Catena outbox are built and tested against PostgreSQL with a fake model. Without a model key Scriba still runs: the OCR + rules baseline extracts and every document goes to review ([ADR 0012](docs/adr/0012-baseline-fallback-without-model-access.md)). Every model run (approaches 2 and 3, and confidence calibration) waits for Nous Portal access.
 
 | Works today | Planned |
 |---|---|
-| Invoice schema v1 and Indonesian normalisers; PPN rules from config; seeded synthetic invoice generator (8 layouts, scan simulation, prompt-injection documents); CORD v2 receipt loader; OCR + rules baseline; validation rules; model client and single-pass extraction; injection scanner; read-only agent tools; bounded re-check loop; evidence-based confidence and calibration; code routing; step trace; `make evaluate`, `make calibrate` | Live model runs and calibration (Phases 2-3, waiting for model access); API, worker, database, web UI (Phase 4); demo and delivery (Phase 5) |
+| Invoice schema v1 and Indonesian normalisers; PPN rules from config; seeded synthetic invoice generator (8 layouts, scan simulation, prompt-injection documents); CORD v2 receipt loader; OCR + rules baseline; validation rules; model client and single-pass extraction; injection scanner; read-only agent tools; bounded re-check loop; evidence-based confidence and calibration; code routing; step trace; HTTP API per `api/openapi.yaml`; worker with retries; review with corrections; CSV/JSON exports; signed webhook; `/metrics`; `make evaluate`, `make calibrate` | Live model runs and calibration (waiting for model access); web UI (Phase 4); Compose services, demo and delivery (Phase 5) |
 
 ## Results
 

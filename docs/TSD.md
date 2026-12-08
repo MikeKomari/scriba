@@ -17,7 +17,7 @@ In scope and out of scope: see [PRD](PRD.md#scope). Non-goals for the design: hi
 
 ## Components
 
-| Name | Responsibility | Tech | Path (planned) |
+| Name | Responsibility | Tech | Path |
 |---|---|---|---|
 | Domain | Invoice schema, normalisers, validation rules, confidence rules, routing rules. Pure functions, no I/O. | Python, pydantic | `src/scriba/domain/` |
 | Application | Processing pipeline, agent loop, review use cases, export building | Python | `src/scriba/application/` |
@@ -34,7 +34,7 @@ In scope and out of scope: see [PRD](PRD.md#scope). Non-goals for the design: hi
 | Evaluation | Three-approach comparison; writes `reports/evaluation.md` and a provisional Mensura suite (`reports/mensura/`) | Python | `src/scriba/evaluation/` |
 | Baseline | Approach 1: OCR + regular expressions | Python | `src/scriba/baseline/` |
 | Datasets | CORD v2 receipts loader | Python | `src/scriba/datasets/` |
-| Settings | Environment variables, documented in `.env.example` | pydantic-settings | `src/scriba/settings.py` (exists) |
+| Settings | Environment variables, documented in `.env.example` | pydantic-settings | `src/scriba/settings.py` |
 
 ## Data model
 
@@ -54,10 +54,11 @@ See [erd.puml](architecture/erd.puml). Key points:
 processing ──► auto_approved ──────────────► exported
      │                                         ▲
      ├──► in_review ──► approved (by human) ───┘
-     └──► failed ─────► approved (by human) ───┘
+     │        └───────► rejected (by human)
+     └──► failed ─────► approved or rejected (by human)
 ```
 
-`exported` is set when a webhook delivery succeeds or the document is included in an export download. Failed documents go to the review queue and are never exported unless a person approves them.
+`exported` is set when a webhook delivery succeeds or the document is included in an export download. Failed documents go to the review queue and are never exported unless a person approves them. A reviewer can send an `in_review` or `failed` document back to `processing` (`reprocess`); the new extraction becomes a new version and the old ones are kept.
 
 ### Invoice schema (`schema_version: 1`)
 
@@ -67,19 +68,23 @@ Tax rules (PPN, Indonesian VAT) come from `config/tax.yaml`, not code; rates, ta
 
 ## API contract
 
-Contract-first: `api/openapi.yaml` (OpenAPI 3.1, errors as `application/problem+json`) is written and committed before any handler (Phase 4). Planned endpoints:
+Contract-first: `api/openapi.yaml` (OpenAPI 3.1, errors as `application/problem+json`, money as decimal strings) was committed before the handlers. Every `/v1` call needs `Authorization: Bearer <API_TOKEN>`; with no token configured every call is refused. Endpoints:
 
 | Method and path | Purpose |
 |---|---|
-| `POST /v1/documents` | Upload PDF or image. Same file → same document (200); new → 201. |
+| `POST /v1/documents` | Upload PDF, PNG or JPEG. Same file → same document (200); new → 201. Refused: over `MAX_UPLOAD_MB` (413), not a PDF/PNG/JPEG by its first bytes (415), unreadable or over `MAX_PAGES` (422), demo upload cap (429). |
 | `GET /v1/documents` | List with status, search, filters, cursor pagination |
 | `GET /v1/documents/{id}` | Status, fields, confidence, validation, OCR word boxes, trace. Account number masked unless `reveal` is requested (audited). |
-| `GET /v1/review-queue` | Waiting documents, oldest first, with reasons |
-| `POST /v1/documents/{id}/review` | Approve, or correct and approve. Uses `expected_version` (optimistic locking). Corrected data is re-validated; a failing check needs an `override_reason`. |
+| `GET /v1/documents/{id}/pages/{page}` | Page image (PNG, 150 dpi, cached) for the review screen |
+| `POST /v1/documents/{id}/reprocess` | Run extraction again (only `in_review` or `failed`), 202 |
+| `GET /v1/review-queue` | Waiting documents (`in_review`, `failed`), oldest first, with reasons |
+| `POST /v1/documents/{id}/review` | Approve, correct and approve, or reject (needs a reason). Uses `expected_version` (optimistic locking, 409 on mismatch). Corrected data is re-validated; a failing check needs an `override_reason`. A masked account number sent back unchanged keeps the stored value. |
 | `GET /v1/stats` | Dashboard numbers for a date range |
-| `PUT /v1/vendors` | Replace vendor master list (CSV) |
-| `GET /v1/exports?since=…&format=csv\|json` | Approved invoices in the ERP-ready format |
+| `GET /v1/vendors`, `PUT /v1/vendors` | Vendor master list (account numbers masked); replace it with a CSV. One bad row → nothing changes (422). |
+| `GET /v1/exports?since=…&format=csv\|json` | Approved invoices in the ERP-ready format; marks them `exported` |
 | `GET /v1/webhook-deliveries` | Delivery log |
+| `GET /v1/corrections/mensura` | Review corrections as a Mensura test suite |
+| `GET /v1/system` | Model on or off, demo caps, today's usage (for the UI banner) |
 | `GET /healthz`, `GET /readyz`, `GET /metrics` | Liveness, readiness (DB reachable), Prometheus metrics |
 
 ## Key flows
@@ -89,7 +94,10 @@ Contract-first: `api/openapi.yaml` (OpenAPI 3.1, errors as `application/problem+
 
 ### Processing pipeline (worker)
 
-1. Claim a job: `SELECT … FROM jobs WHERE state='queued' AND run_after <= now() ORDER BY run_after FOR UPDATE SKIP LOCKED LIMIT 1` ([ADR 0005](adr/0005-postgres-job-queue.md)).
+1. Claim a job in two short steps ([ADR 0005](adr/0005-postgres-job-queue.md), `application/processing.py`):
+   - `SELECT … FROM jobs WHERE state='queued' AND run_after <= now() ORDER BY run_after FOR UPDATE SKIP LOCKED LIMIT 1`, add one to `attempts`, push `run_after` out by the back-off, commit. The attempt is counted even if the worker dies next, so a document that crashes the worker every time still reaches `WORKER_MAX_ATTEMPTS`.
+   - Lock the row again (`SKIP LOCKED`) and keep the lock while processing, so no second worker takes it.
+   With no `MODEL_API_KEY`, the OCR + rules baseline extracts instead and every document goes to review with reason `model_unavailable` ([ADR 0012](adr/0012-baseline-fallback-without-model-access.md)). The same happens in demo mode once the daily model cost cap is reached.
 2. Render pages; read the PDF text layer if present; OCR every page (words and boxes); decode QR codes.
 3. **Injection scan** (code, `domain/injection.py`): flag wording aimed at an AI or at approval (English and Indonesian), and text that is smaller than 4 pt, the same colour as what is behind it, or outside the page. The hidden-text checks need a PDF text layer; on scans only wording can be checked, and hidden text does not survive scanning, so OCR (and therefore the model) never sees it. A flag only routes to review. Flag reasons never quote the document.
 4. **Extract**, pass A and pass B. Pass B uses a different prompt (`SYSTEM_PROMPT_B`: totals first, then header, items, payment) and optionally a different model. Document text is placed in delimited data sections; prompts say it is data, not instructions. Output must parse against the schema, else the attempt fails. If pass A cannot reach the model, the error goes up and the job is retried. If pass B fails, processing continues without it; no field can then be `high`, so the document goes to review.
@@ -104,13 +112,21 @@ Contract-first: `api/openapi.yaml` (OpenAPI 3.1, errors as `application/problem+
    - `low`: anything else, including a missing value, a failed rule, or a QR code or vendor master stating a different value.
    A value never confirms itself: the vendor master is looked up by NPWP to confirm the name and by name to confirm the NPWP. `make calibrate` reports the accuracy and 95% lower bound of each candidate `high` rule and picks the most lenient one that reaches `CONFIDENCE_TARGET_ACCURACY`; the config is then changed by hand.
 8. **Route** (code, [ADR 0004](adr/0004-routing-by-code-untrusted-documents.md), `domain/routing.py`): auto-approve only if extraction succeeded, every required field is `high`, every check passes, no injection flag is raised, and no field (required or not) is contradicted by the QR code or vendor master. The last rule catches a changed bank account. A skipped check is not a pass. Otherwise `in_review` with the reasons (failed or skipped check, field below `high` with its evidence, contradiction, injection flag). Accepting that invoices without an NPWP or without line items always go to review because the checks that would vouch for them cannot run.
-9. Write the result, trace and (if approved) an outbox event in one transaction.
+9. **Duplicate check** (PRD R-20): another document, not rejected, with the same vendor (NPWP, else lower-case name), the same invoice number (case ignored) and the same total adds reason `possible_duplicate`.
+10. Write the extraction, OCR words, trace, document status and (if approved) the outbox events in one transaction, then release the job.
 
-Failures: a model or API error is retried with exponential back-off up to `WORKER_MAX_ATTEMPTS` (default 3). After that the document is `failed` with a reason and placed in the review queue.
+Failures: any error is retried with exponential back-off (30 s × 2^(attempt−1), at most 1 h) up to `WORKER_MAX_ATTEMPTS` (default 3). After that the document is `failed` with reason `processing_failed` and placed in the review queue. If the database goes away the worker logs it, waits and reconnects.
+
+### Outbox delivery
+
+The worker also delivers outbox events ([ADR 0009](adr/0009-outbox-for-webhook-and-audit.md), `application/outbox.py`):
+
+- **Webhook** (`invoice.approved`): POST to `WEBHOOK_URL` with headers `X-Scriba-Event-Id` (same on every retry, for the receiver to drop repeats), `X-Scriba-Timestamp` and `X-Scriba-Signature: sha256=<HMAC-SHA256 of "<timestamp>.<body>" with WEBHOOK_SECRET>`. Any 2xx is delivered and marks the document `exported`; anything else is retried with back-off, up to 8 attempts, then `dead`. Every attempt is in `webhook_deliveries`.
+- **Catena** (audit): POST `{CATENA_ENDPOINT}/events` with a bearer token and `Idempotency-Key`. Ids and statuses only, never document content. Up to 5 attempts; never blocks processing.
 
 ### Export format (ERP-ready)
 
-CSV: one row per line item, invoice-level fields repeated, amounts as plain decimals with `.` as separator, dates as `YYYY-MM-DD`, currency as ISO 4217. JSON: one object per invoice in the schema. The column list is fixed in the OpenAPI contract (Phase 4).
+CSV: one row per line item, invoice-level fields repeated, amounts as plain decimals with `.` as separator, dates as `YYYY-MM-DD`, currency as ISO 4217. JSON: one object per invoice in the schema. The column list is fixed in `application/exports.py` (`CSV_COLUMNS`) and the OpenAPI contract. Text cells that start with `=`, `+`, `-`, `@`, tab or carriage return get a leading `'` so a spreadsheet does not run them as formulas; amount columns are never changed, so negative numbers stay numbers.
 
 ## Non-functional requirements
 
@@ -122,7 +138,7 @@ CSV: one row per line item, invoice-level fields repeated, amounts as plain deci
 | Cost per document | OPEN QUESTION: measure in Phase 2 from tokens × provider price | `trace_steps.cost_usd` |
 | Throughput | 1,000 documents a day (default); measure docs/minute per worker | worker metrics |
 | Availability | Single machine, best effort. Uploads keep working when the model API is down (jobs wait and retry). | `/readyz` |
-| Upload limit | 20 MB and 50 pages per file | API validation |
+| Upload limit | 20 MB and 50 pages per file (`MAX_UPLOAD_MB`, `MAX_PAGES`) | API validation |
 
 ## Security
 
@@ -137,17 +153,17 @@ CSV: one row per line item, invoice-level fields repeated, amounts as plain deci
 
 ## Observability
 
-Planned (none exists yet):
-- Structured JSON logs with document ID and job ID; content-free.
-- `/metrics` (Prometheus): jobs claimed/succeeded/failed, queue depth and oldest age, model call latency and errors, tokens and cost, outbox pending and dead, routing outcome counts.
-- `/healthz` (process up) and `/readyz` (database reachable, storage writable).
+- Structured JSON logs (`src/scriba/logs.py`) with document ID and job ID; content-free. Errors log the exception type only, because an exception message can quote document text.
+- `/metrics` (Prometheus, no auth, read from the database so API and worker agree): `scriba_documents{status}`, `scriba_jobs{state}`, `scriba_queue_oldest_seconds`, `scriba_outbox_events{target,state}`, `scriba_model_cost_usd_total`, `scriba_model_calls{result}`.
+- `/healthz` (process up) and `/readyz` (database reachable, storage writable; 503 otherwise).
+- Accepting no per-call latency histogram in v1 because latency per step is in the trace and the dashboard; add one if a latency target is set.
 - No alerting in v1; the dashboard shows queue size and failures. Gap noted in [failure modes](failure-modes.md).
 
 ## Deployment and environments
 
 - Local and demo: Docker Compose with `db`, `api`, `worker`, `ui` (today `docker-compose.yml` has `db` only). One image for API and worker.
 - Commands: `make install`, `make check`, `make db-up`, `make data`, `make evaluate`, `make calibrate` exist now; `make up` and `make demo` are placeholders that exit with a message until Phase 5.
-- CI: GitHub Actions `.github/workflows/ci.yml` runs lint, typecheck and tests (exists). Evaluation gate added in Phase 5.
+- CI: GitHub Actions `.github/workflows/ci.yml` runs lint, typecheck and tests, with a PostgreSQL service so the integration tests run (they fail instead of skipping when `SCRIBA_REQUIRE_DB` is set). Evaluation gate added in Phase 5.
 
 ## Rollback
 
@@ -176,8 +192,10 @@ See the [ADR index](adr/README.md).
 | OCR word boxes, region re-read, QR decoding | Built (`src/scriba/adapters/document/words.py`) |
 | Agent tools | Built (`src/scriba/application/tools/`) |
 | Evidence, confidence, calibration, routing | Built (`src/scriba/domain/`, `config/confidence.yaml`, `make calibrate`); not calibrated yet (needs model runs) |
-| Bounded re-check loop, trace recorder, pipeline | Built (`src/scriba/application/agent.py`, `trace.py`, `pipeline.py`); tested with a scripted fake model only. Traces are in memory until the database layer (Phase 4) |
-| Everything else (API, worker, database, UI, exports, webhook) | Designed, not built |
+| Bounded re-check loop, trace recorder, pipeline | Built (`src/scriba/application/agent.py`, `trace.py`, `pipeline.py`); tested with a scripted fake model only |
+| Database schema and migrations | Built (`src/scriba/adapters/db/`) |
+| API, worker, review, exports, webhook, Catena outbox, metrics | Built (`src/scriba/entrypoints/`, `src/scriba/application/`); integration tests against PostgreSQL with a fake model (`tests/test_api.py`) |
+| Web UI | Designed, not built |
 
 ## Open questions
 

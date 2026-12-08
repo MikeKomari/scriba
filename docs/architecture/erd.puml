@@ -1,110 +1,111 @@
 @startuml erd
-title Scriba - data model (planned, PostgreSQL)
+title Scriba - data model (PostgreSQL, migration 0001_init.sql)
 hide circle
 skinparam linetype ortho
 
 entity documents {
-  * id : uuid <<PK>>
+  * id : uuid
   --
   * file_sha256 : char(64) <<unique>>
-  * filename : text
-  * media_type : text
+  * filename, media_type : text
   * page_count : int
+  * size_bytes : bigint
   * status : text
-  review_reasons : jsonb
+  * review_reasons : jsonb
+  vendor_name, vendor_npwp, invoice_number, currency : text
+  total : numeric
   * created_at : timestamptz
-  approved_at : timestamptz
+  processed_at, approved_at, exported_at : timestamptz
+  last_error : text
   * version : int
 }
 
 entity jobs {
-  * id : uuid <<PK>>
+  * id : uuid
   --
   * document_id : uuid <<FK>>
-  * state : text
+  * state : queued | done | failed
   * attempts : int
   * run_after : timestamptz
   last_error : text
 }
 
 entity extractions {
-  * id : uuid <<PK>>
+  * id : uuid
   --
   * document_id : uuid <<FK>>
+  * version : int
+  * extractor : agent | baseline | human
   * schema_version : int
   * data : jsonb
-  * field_confidence : jsonb
-  * validation : jsonb
-  * revision_rounds : int
-  * is_current : bool
-  * created_at : timestamptz
+  field_confidence, validation : jsonb
+  revision_rounds : int
+  * is_current : bool (one per document)
 }
 
 entity trace_steps {
-  * id : uuid <<PK>>
+  * id : bigserial
   --
   * document_id : uuid <<FK>>
+  * run_id : uuid
   * seq : int
-  * kind : text
-  * input : jsonb
-  * output : jsonb
-  tokens_in : int
-  tokens_out : int
+  * kind, name : text
+  input, output : jsonb
+  error, model : text
+  latency_ms, tokens_in, tokens_out : int
   cost_usd : numeric
-  * latency_ms : int
 }
 
 entity ocr_words {
-  * id : bigint <<PK>>
+  * id : bigserial
   --
   * document_id : uuid <<FK>>
-  * page : int
+  * page : int (from 1)
   * text : text
-  * box : int[]
+  * box : real[4] (page fractions)
 }
 
 entity reviews {
-  * id : uuid <<PK>>
+  * id : uuid
   --
   * document_id : uuid <<FK>>
-  * action : text
+  * action : approve | correct_and_approve | reject
   override_reason : text
   * reviewed_at : timestamptz
   * seconds_spent : int
 }
 
 entity corrections {
-  * id : uuid <<PK>>
+  * id : uuid
   --
   * review_id : uuid <<FK>>
+  * document_id : uuid <<FK>>
   * field_path : text
-  suggested_value : jsonb
-  * corrected_value : jsonb
-  * confidence_was : text
+  suggested_value, corrected_value : jsonb
+  confidence_was : text
 }
 
 entity vendors {
-  * id : uuid <<PK>>
+  * id : uuid
   --
   * name : text
-  npwp : text
-  bank_account : text
+  npwp, bank_name, account_number : text
 }
 
 entity outbox_events {
-  * id : uuid <<PK>>
+  * id : uuid (event id)
   --
   * document_id : uuid <<FK>>
-  * target : text
+  * target : webhook | catena
   * type : text
   * payload : jsonb
-  * state : text
+  * state : pending | delivered | dead
   * attempts : int
   * run_after : timestamptz
 }
 
 entity webhook_deliveries {
-  * id : uuid <<PK>>
+  * id : bigserial
   --
   * event_id : uuid <<FK>>
   * attempt : int
@@ -114,10 +115,18 @@ entity webhook_deliveries {
 }
 
 entity usage_daily {
-  * day : date <<PK>>
+  * day : date
   --
   * uploads : int
   * model_cost_usd : numeric
+}
+
+entity audit_log {
+  * id : bigserial
+  --
+  document_id : uuid <<FK>>
+  * action : text
+  * at : timestamptz
 }
 
 documents ||--o{ jobs
@@ -128,14 +137,11 @@ documents ||--o{ reviews
 reviews ||--o{ corrections
 documents ||--o{ outbox_events
 outbox_events ||--o{ webhook_deliveries
+documents |o--o{ audit_log
 
 note bottom of documents
   status: processing | auto_approved | in_review
-          | failed | approved | exported
+          | failed | approved | rejected | exported
   version: optimistic locking for reviews
-end note
-note bottom of outbox_events
-  id is sent to receivers as the event id
-  target: webhook | catena; state: pending | delivered | dead
 end note
 @enduml
