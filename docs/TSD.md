@@ -4,7 +4,7 @@
 
 Scriba is a web app plus a background worker. A user uploads an invoice; the worker reads the text of each page (from the PDF itself, or by OCR for scans) and has a language model turn it into a fixed JSON structure, checks the numbers with code, lets the model re-read only the fields that failed (twice at most), and scores each field's confidence from evidence. Code, not the model, then decides: approve automatically, or send to a person. Approved invoices leave as CSV/JSON or a signed webhook.
 
-Status today: Phase 0. Only the repo skeleton and these docs exist; everything below is the design to build. Section "Status by component" tracks what is real.
+Status today: Phase 3, model-free parts built and tested with a scripted fake model; nothing has run against the live model API yet. Section "Status by component" tracks what is real.
 
 ## Scope and non-goals
 
@@ -22,7 +22,8 @@ In scope and out of scope: see [PRD](PRD.md#scope). Non-goals for the design: hi
 | Domain | Invoice schema, normalisers, validation rules, confidence rules, routing rules. Pure functions, no I/O. | Python, pydantic | `src/scriba/domain/` |
 | Application | Processing pipeline, agent loop, review use cases, export building | Python | `src/scriba/application/` |
 | Model provider | `TextModel` interface; Nous Portal (OpenAI-compatible) adapter, DeepSeek V4.1 Flash by default (ADR 0011); schema-constrained output | Python | `src/scriba/adapters/model/` |
-| Document tools | Render pages (pypdfium2), text layer (pdfplumber), OCR words and boxes (Tesseract `ind`+`eng`), QR (pyzbar or zxing-cpp), deskew (OpenCV) | Python | `src/scriba/adapters/document/` |
+| Document tools | Render pages (pypdfium2), text layer and character styling (pdfplumber), OCR words and boxes (Tesseract `ind`+`eng`), QR (pyzbar), deskew (OpenCV) | Python | `src/scriba/adapters/document/` |
+| Vendor master | The company's vendor list (CSV: name, NPWP, bank, account) used as evidence | Python | `src/scriba/adapters/reference/` |
 | Agent tools | `validate`, `ocr_region`, `decode_qr`, `lookup_vendor`, `calc` (safe arithmetic parser, no `eval`). Read-only. | Python | `src/scriba/application/tools/` |
 | Persistence | Repositories, job queue, outbox | PostgreSQL | `src/scriba/adapters/db/` |
 | File store | Content-addressed files: `storage/<aa>/<sha256>` | Local volume | `src/scriba/adapters/files/` |
@@ -90,15 +91,19 @@ Contract-first: `api/openapi.yaml` (OpenAPI 3.1, errors as `application/problem+
 
 1. Claim a job: `SELECT … FROM jobs WHERE state='queued' AND run_after <= now() ORDER BY run_after FOR UPDATE SKIP LOCKED LIMIT 1` ([ADR 0005](adr/0005-postgres-job-queue.md)).
 2. Render pages; read the PDF text layer if present; OCR every page (words and boxes); decode QR codes.
-3. **Injection scan** (code): flag instruction-like text, text that is tiny, hidden or off-page. A flag only routes to review.
-4. **Extract**, pass A and pass B (different prompt or model). Document text is placed in delimited data sections; prompts say it is data, not instructions. Output must parse against the schema, else the attempt fails.
+3. **Injection scan** (code, `domain/injection.py`): flag wording aimed at an AI or at approval (English and Indonesian), and text that is smaller than 4 pt, the same colour as what is behind it, or outside the page. The hidden-text checks need a PDF text layer; on scans only wording can be checked, and hidden text does not survive scanning, so OCR (and therefore the model) never sees it. A flag only routes to review. Flag reasons never quote the document.
+4. **Extract**, pass A and pass B. Pass B uses a different prompt (`SYSTEM_PROMPT_B`: totals first, then header, items, payment) and optionally a different model. Document text is placed in delimited data sections; prompts say it is data, not instructions. Output must parse against the schema, else the attempt fails. If pass A cannot reach the model, the error goes up and the job is retried. If pass B fails, processing continues without it; no field can then be `high`, so the document goes to review.
 5. **Validate** (code): the rules in PRD R-03.
-6. **Re-check** while validation fails, at most 2 rounds, each with a tool-call cap ([ADR 0003](adr/0003-bounded-agent-loop.md)). Tool errors are returned to the model as results.
-7. **Confidence** per field from the four evidence signals ([ADR 0002](adr/0002-evidence-based-confidence.md)). Starting rule, tuned in Phase 3 calibration:
-   - `high`: every rule involving the field passes, both passes agree, and the value is confirmed by OCR text or QR or vendor master.
-   - `medium`: rules pass and one of (agreement, OCR/QR/vendor confirmation) holds.
-   - `low`: anything else, including any failed rule involving the field.
-8. **Route** (code, [ADR 0004](adr/0004-routing-by-code-untrusted-documents.md)): auto-approve only if every required field is `high`, every check passes, and no injection flag is raised. Otherwise `in_review` with the reasons.
+6. **Re-check** while validation fails, at most 2 rounds, each with a tool-call cap (default 6) ([ADR 0003](adr/0003-bounded-agent-loop.md), `application/agent.py`). The model replies with one JSON object: either `{"tool_calls": [...]}` or `{"invoice": {...}}`; this works with any chat model and needs no provider tool-calling feature. Tool errors are returned to the model as results. Code keeps control of the outcome:
+   - only fields named in a failing check may change; any other change in the reply is ignored;
+   - a reply that does not parse against the schema changes nothing;
+   - a revision that makes more checks fail is rejected and the previous values are kept.
+7. **Confidence** per field from the four evidence signals ([ADR 0002](adr/0002-evidence-based-confidence.md), `domain/confidence.py`, rules in `config/confidence.yaml`). Starting rule, tuned by `make calibrate` on the validation split:
+   - `high`: no rule involving the field fails or is skipped, both passes agree, the value is found in the page text or confirmed by the QR code or vendor master, and nothing contradicts it.
+   - `medium`: no rule involving the field fails, one of (agreement, page text, QR/vendor confirmation) holds, nothing contradicts it.
+   - `low`: anything else, including a missing value, a failed rule, or a QR code or vendor master stating a different value.
+   A value never confirms itself: the vendor master is looked up by NPWP to confirm the name and by name to confirm the NPWP. `make calibrate` reports the accuracy and 95% lower bound of each candidate `high` rule and picks the most lenient one that reaches `CONFIDENCE_TARGET_ACCURACY`; the config is then changed by hand.
+8. **Route** (code, [ADR 0004](adr/0004-routing-by-code-untrusted-documents.md), `domain/routing.py`): auto-approve only if extraction succeeded, every required field is `high`, every check passes, no injection flag is raised, and no field (required or not) is contradicted by the QR code or vendor master. The last rule catches a changed bank account. A skipped check is not a pass. Otherwise `in_review` with the reasons (failed or skipped check, field below `high` with its evidence, contradiction, injection flag). Accepting that invoices without an NPWP or without line items always go to review because the checks that would vouch for them cannot run.
 9. Write the result, trace and (if approved) an outbox event in one transaction.
 
 Failures: a model or API error is retried with exponential back-off up to `WORKER_MAX_ATTEMPTS` (default 3). After that the document is `failed` with a reason and placed in the review queue.
@@ -127,7 +132,8 @@ CSV: one row per line item, invoice-level fields repeated, amounts as plain deci
 - **Sensitive data:** account numbers are masked in API responses and UI unless revealed; reveals are audited. Application logs carry IDs, statuses, durations and counts only, never document content or account numbers. Traces contain document content and are stored only in PostgreSQL.
 - **External processing:** document text (including account numbers) is sent to the model provider; page images are not. The README says so. Demo mode blocks real personal data by capping uploads and showing a warning.
 - **Webhook:** HMAC-SHA256 signature over the body with `WEBHOOK_SECRET`, timestamp header, stable event ID.
-- **Arithmetic tool:** `calc` uses a small parser for numbers and `+ - * / ( )`; no `eval`.
+- **Arithmetic tool:** `calc` uses a small parser for numbers and `+ - * / ( )`; no `eval`, no exponent, at most 200 characters and 20 nested brackets.
+- **Vendor lookup tool:** `lookup_vendor` returns only whether a vendor is known, its name and its NPWP. It never returns bank or account details, so the model cannot copy a known account over the one printed; a changed bank account shows up as a vendor-master contradiction and sends the invoice to review.
 
 ## Observability
 
@@ -140,7 +146,7 @@ Planned (none exists yet):
 ## Deployment and environments
 
 - Local and demo: Docker Compose with `db`, `api`, `worker`, `ui` (today `docker-compose.yml` has `db` only). One image for API and worker.
-- Commands: `make install`, `make check`, `make db-up` exist now; `make up`, `make demo`, `make evaluate` are placeholders that exit with a message until their phase.
+- Commands: `make install`, `make check`, `make db-up`, `make data`, `make evaluate`, `make calibrate` exist now; `make up` and `make demo` are placeholders that exit with a message until Phase 5.
 - CI: GitHub Actions `.github/workflows/ci.yml` runs lint, typecheck and tests (exists). Evaluation gate added in Phase 5.
 
 ## Rollback
@@ -166,9 +172,14 @@ See the [ADR index](adr/README.md).
 | Evaluation and provisional Mensura suite | Built (`src/scriba/evaluation/`, `make evaluate`) |
 | Validation rules | Built (`src/scriba/domain/validate.py`) |
 | Model client (Nous Portal, OpenAI-compatible) and single-pass extraction | Built (`src/scriba/adapters/model/`, `src/scriba/application/extract.py`); not yet run against the live API |
-| Everything else | Designed, not built |
+| Injection scanner | Built (`src/scriba/domain/injection.py`, `src/scriba/adapters/document/spans.py`); measured in `reports/evaluation.md` |
+| OCR word boxes, region re-read, QR decoding | Built (`src/scriba/adapters/document/words.py`) |
+| Agent tools | Built (`src/scriba/application/tools/`) |
+| Evidence, confidence, calibration, routing | Built (`src/scriba/domain/`, `config/confidence.yaml`, `make calibrate`); not calibrated yet (needs model runs) |
+| Bounded re-check loop, trace recorder, pipeline | Built (`src/scriba/application/agent.py`, `trace.py`, `pipeline.py`); tested with a scripted fake model only. Traces are in memory until the database layer (Phase 4) |
+| Everything else (API, worker, database, UI, exports, webhook) | Designed, not built |
 
 ## Open questions
 
-1. Second-pass model: choose with Phase 2 numbers. Exact DeepSeek model id and image support: confirm against the live Nous Portal model list.
+1. Second-pass model: choose with Phase 2 numbers. Both passes read the same OCR text, so an OCR misread that both passes copy is found in the page text and agrees: only the validation rules and QR/vendor evidence can catch it. Calibration measures how often this happens; if it does, pass B could read a second OCR of the page. Exact DeepSeek model id and image support: confirm against the live Nous Portal model list.
 2. Mensura suite format and Catena event API: both repos are empty; provisional formats until agreed.
