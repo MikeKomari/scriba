@@ -26,6 +26,7 @@ dev = [
     "ruff>=0.8",
     "mypy>=1.13",
     "types-pyyaml>=6.0.12.20261206",
+    "openapi-spec-validator>=0.9.0",
 ]
 
 [build-system]

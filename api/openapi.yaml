@@ -1,0 +1,716 @@
+openapi: 3.1.0
+info:
+  title: Scriba API
+  version: 1.0.0
+  summary: Invoice extraction with checked numbers and human review.
+  description: |
+    All `/v1` endpoints need `Authorization: Bearer <API_TOKEN>`.
+    Errors use RFC 9457 problem details (`application/problem+json`).
+    Money is sent as decimal strings (for example `"1250000.00"`), never as JSON numbers,
+    so no value passes through binary floating point. Dates are `YYYY-MM-DD`.
+servers:
+  - url: http://localhost:8000
+security:
+  - bearer: []
+
+tags:
+  - name: documents
+  - name: review
+  - name: exports
+  - name: settings
+  - name: operations
+
+paths:
+  /v1/documents:
+    post:
+      tags: [documents]
+      operationId: uploadDocument
+      summary: Upload a PDF or image. The same file always maps to the same document.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: PDF, PNG or JPEG; at most 20 MB and 50 pages. Type is checked by content.
+      responses:
+        "201":
+          description: New document, queued for processing.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DocumentSummary" }
+        "200":
+          description: This exact file was uploaded before; the existing document is returned.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DocumentSummary" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "415": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+    get:
+      tags: [documents]
+      operationId: listDocuments
+      summary: List documents, newest first.
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/DocumentStatus" }
+        - name: q
+          in: query
+          description: Matches file name, vendor name or invoice number (case-insensitive).
+          schema: { type: string, maxLength: 200 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+        - name: cursor
+          in: query
+          description: Opaque value from `next_cursor` of the previous page.
+          schema: { type: string }
+      responses:
+        "200":
+          description: One page of documents.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DocumentPage" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /v1/documents/{id}:
+    get:
+      tags: [documents]
+      operationId: getDocument
+      summary: Everything about one document, including fields, confidence, checks, word boxes and trace.
+      parameters:
+        - $ref: "#/components/parameters/DocumentId"
+        - name: reveal
+          in: query
+          description: Show the full account number. Each reveal is written to the audit log.
+          schema: { type: boolean, default: false }
+      responses:
+        "200":
+          description: The document.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DocumentDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/Problem" }
+
+  /v1/documents/{id}/pages/{page}:
+    get:
+      tags: [documents]
+      operationId: getPageImage
+      summary: One page rendered as PNG, for the review screen.
+      parameters:
+        - $ref: "#/components/parameters/DocumentId"
+        - name: page
+          in: path
+          required: true
+          description: Page number, starting at 1.
+          schema: { type: integer, minimum: 1 }
+      responses:
+        "200":
+          description: The page image.
+          content:
+            image/png:
+              schema: { type: string, format: binary }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/Problem" }
+
+  /v1/documents/{id}/reprocess:
+    post:
+      tags: [documents]
+      operationId: reprocessDocument
+      summary: Queue the document for extraction again (for example after a model key is added).
+      description: Only for documents that are `in_review` or `failed`. A new extraction version is made; earlier versions are kept.
+      parameters:
+        - $ref: "#/components/parameters/DocumentId"
+      responses:
+        "202":
+          description: Queued.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DocumentSummary" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+
+  /v1/documents/{id}/review:
+    post:
+      tags: [review]
+      operationId: reviewDocument
+      summary: Approve, correct and approve, or reject a document waiting for review.
+      description: |
+        Corrected values are validated again. If a check still fails, `override_reason`
+        is required. `expected_version` must equal the document's current `version`
+        (optimistic locking); otherwise the answer is 409 and nothing changes.
+      parameters:
+        - $ref: "#/components/parameters/DocumentId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReviewRequest" }
+      responses:
+        "200":
+          description: Review saved.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DocumentDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+
+  /v1/review-queue:
+    get:
+      tags: [review]
+      operationId: getReviewQueue
+      summary: Documents waiting for a person (`in_review` and `failed`), oldest first, with reasons.
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 100 }
+      responses:
+        "200":
+          description: The queue.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/DocumentSummary" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /v1/stats:
+    get:
+      tags: [operations]
+      operationId: getStats
+      summary: Dashboard numbers for a date range (by upload date, UTC).
+      parameters:
+        - name: from
+          in: query
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          schema: { type: string, format: date }
+      responses:
+        "200":
+          description: Numbers.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Stats" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /v1/vendors:
+    get:
+      tags: [settings]
+      operationId: listVendors
+      summary: The vendor master list.
+      responses:
+        "200":
+          description: Vendors. Account numbers are masked.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Vendor" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    put:
+      tags: [settings]
+      operationId: replaceVendors
+      summary: Replace the vendor master list with a CSV (columns name,npwp,bank_name,account_number).
+      requestBody:
+        required: true
+        content:
+          text/csv:
+            schema: { type: string }
+      responses:
+        "200":
+          description: Replaced.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [count]
+                properties:
+                  count: { type: integer }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/Problem" }
+
+  /v1/exports:
+    get:
+      tags: [exports]
+      operationId: exportInvoices
+      summary: Approved invoices in the ERP-ready format.
+      description: |
+        Includes documents that are `auto_approved`, `approved` or `exported` and were approved
+        in the range. Returned documents are marked `exported` (idempotent: exporting again
+        returns them again). CSV has one row per line item with invoice fields repeated;
+        an invoice without line items has one row.
+      parameters:
+        - name: since
+          in: query
+          required: true
+          schema: { type: string, format: date-time }
+        - name: until
+          in: query
+          schema: { type: string, format: date-time }
+        - name: format
+          in: query
+          schema: { type: string, enum: [csv, json], default: csv }
+      responses:
+        "200":
+          description: The export.
+          content:
+            text/csv:
+              schema: { type: string }
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/ExportedInvoice" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /v1/webhook-deliveries:
+    get:
+      tags: [exports]
+      operationId: listWebhookDeliveries
+      summary: Every delivery attempt to the ERP webhook and Catena, newest first.
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 500, default: 100 }
+      responses:
+        "200":
+          description: Attempts.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Delivery" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /v1/corrections/mensura:
+    get:
+      tags: [review]
+      operationId: exportCorrections
+      summary: Reviewer corrections as a Mensura test suite (provisional format).
+      responses:
+        "200":
+          description: The suite.
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /v1/system:
+    get:
+      tags: [settings]
+      operationId: getSystem
+      summary: "What is configured (no secrets): model, demo limits, webhook, Catena."
+      responses:
+        "200":
+          description: Configuration summary.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/System" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /healthz:
+    get:
+      tags: [operations]
+      operationId: healthz
+      security: []
+      summary: The process is up.
+      responses:
+        "200":
+          description: Up.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }
+  /readyz:
+    get:
+      tags: [operations]
+      operationId: readyz
+      security: []
+      summary: The database is reachable and the file store is writable.
+      responses:
+        "200":
+          description: Ready.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }
+        "503":
+          description: Not ready.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }
+  /metrics:
+    get:
+      tags: [operations]
+      operationId: metrics
+      security: []
+      summary: Prometheus metrics. Counts and durations only; no document content.
+      responses:
+        "200":
+          description: Metrics in the Prometheus text format.
+          content:
+            text/plain:
+              schema: { type: string }
+
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: The API_TOKEN environment variable.
+
+  parameters:
+    DocumentId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+
+  responses:
+    Problem:
+      description: The request could not be served. See `detail`.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Unauthorized:
+      description: Missing or wrong API token.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+
+  schemas:
+    Problem:
+      type: object
+      required: [title, status]
+      properties:
+        type: { type: string, default: about:blank }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        errors:
+          type: array
+          description: Field-level problems, for 422 answers.
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field: { type: string }
+              message: { type: string }
+
+    Money:
+      type: string
+      pattern: '^-?\d+(\.\d+)?$'
+      description: Exact decimal as a string.
+
+    DocumentStatus:
+      type: string
+      enum: [processing, auto_approved, in_review, failed, approved, rejected, exported]
+
+    ConfidenceLevel:
+      type: string
+      enum: [high, medium, low]
+
+    Reason:
+      type: object
+      required: [code, subject, message]
+      properties:
+        code:
+          type: string
+          enum: [extraction_failed, injection_flag, check_failed, check_skipped, field_not_high,
+                 evidence_contradiction, model_unavailable, possible_duplicate, processing_failed]
+        subject: { type: string, description: "Rule name, field path or flag kind." }
+        message: { type: string }
+
+    DocumentSummary:
+      type: object
+      required: [id, filename, media_type, page_count, status, review_reasons, created_at, version]
+      properties:
+        id: { type: string, format: uuid }
+        filename: { type: string }
+        media_type: { type: string, enum: [application/pdf, image/png, image/jpeg] }
+        page_count: { type: integer }
+        status: { $ref: "#/components/schemas/DocumentStatus" }
+        review_reasons:
+          type: array
+          items: { $ref: "#/components/schemas/Reason" }
+        vendor_name: { type: [string, "null"] }
+        invoice_number: { type: [string, "null"] }
+        total: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+        currency: { type: [string, "null"] }
+        created_at: { type: string, format: date-time }
+        approved_at: { type: [string, "null"], format: date-time }
+        version: { type: integer, description: "Changes on every state change; send it back when reviewing." }
+
+    DocumentPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/DocumentSummary" }
+        next_cursor: { type: [string, "null"] }
+
+    Invoice:
+      type: object
+      description: "Invoice schema version 1 (src/scriba/domain/schema.py). Unknown keys are rejected."
+      additionalProperties: false
+      properties:
+        schema_version: { type: integer, const: 1 }
+        vendor:
+          type: object
+          additionalProperties: false
+          properties:
+            name: { type: [string, "null"] }
+            npwp: { type: [string, "null"], description: "15 or 16 digits." }
+            address: { type: [string, "null"] }
+        buyer_name: { type: [string, "null"] }
+        invoice_number: { type: [string, "null"] }
+        invoice_date: { type: [string, "null"], format: date }
+        due_date: { type: [string, "null"], format: date }
+        currency: { type: [string, "null"], description: "ISO 4217." }
+        line_items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              description: { type: [string, "null"] }
+              quantity: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+              unit_price: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+              amount: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+        subtotal: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+        discount: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+        tax:
+          type: object
+          additionalProperties: false
+          properties:
+            rate: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+            base: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+            amount: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+        other_charges: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+        total: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+        payment:
+          type: object
+          additionalProperties: false
+          properties:
+            bank_name: { type: [string, "null"] }
+            account_number:
+              type: [string, "null"]
+              description: Masked (for example `******7890`) unless `reveal=true`.
+        null_reasons:
+          type: object
+          additionalProperties: { type: string, enum: [not_present, unreadable, conflict] }
+
+    Check:
+      type: object
+      required: [rule, status, fields, message]
+      properties:
+        rule: { type: string }
+        status: { type: string, enum: [pass, fail, skipped] }
+        fields: { type: array, items: { type: string } }
+        message: { type: string }
+
+    FieldConfidence:
+      type: object
+      required: [level, signals, explanation]
+      properties:
+        level: { $ref: "#/components/schemas/ConfidenceLevel" }
+        signals: { type: array, items: { type: string } }
+        explanation: { type: string }
+
+    Extraction:
+      type: object
+      required: [version, extractor, invoice, checks, confidence, revision_rounds, created_at]
+      properties:
+        version: { type: integer }
+        extractor: { type: string, enum: [agent, baseline, human] }
+        invoice: { $ref: "#/components/schemas/Invoice" }
+        checks: { type: array, items: { $ref: "#/components/schemas/Check" } }
+        confidence:
+          type: object
+          additionalProperties: { $ref: "#/components/schemas/FieldConfidence" }
+        revision_rounds: { type: integer }
+        created_at: { type: string, format: date-time }
+
+    Word:
+      type: object
+      required: [page, text, box]
+      properties:
+        page: { type: integer, description: "Starting at 1." }
+        text: { type: string }
+        box:
+          type: array
+          description: x0, y0, x1, y1 as fractions of the page (0..1, origin top-left).
+          minItems: 4
+          maxItems: 4
+          items: { type: number }
+
+    TraceStep:
+      type: object
+      required: [seq, kind, name, latency_ms]
+      properties:
+        seq: { type: integer }
+        kind:
+          type: string
+          enum: [injection_scan, model_call, tool_call, validation, revision, evidence, confidence, routing]
+        name: { type: string }
+        input: {}
+        output: {}
+        error: { type: [string, "null"] }
+        latency_ms: { type: integer }
+        model: { type: [string, "null"] }
+        tokens_in: { type: integer }
+        tokens_out: { type: integer }
+        cost_usd: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+
+    Review:
+      type: object
+      required: [action, reviewed_at, seconds_spent]
+      properties:
+        action: { type: string, enum: [approve, correct_and_approve, reject] }
+        override_reason: { type: [string, "null"] }
+        reviewed_at: { type: string, format: date-time }
+        seconds_spent: { type: integer }
+        corrected_fields: { type: array, items: { type: string } }
+
+    DocumentDetail:
+      allOf:
+        - $ref: "#/components/schemas/DocumentSummary"
+        - type: object
+          required: [sha256, words, trace, reviews]
+          properties:
+            sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+            extraction: { oneOf: [{ $ref: "#/components/schemas/Extraction" }, { type: "null" }] }
+            words: { type: array, items: { $ref: "#/components/schemas/Word" } }
+            trace:
+              type: array
+              description: Steps of the latest processing run. May contain document text.
+              items: { $ref: "#/components/schemas/TraceStep" }
+            reviews: { type: array, items: { $ref: "#/components/schemas/Review" } }
+            last_error: { type: [string, "null"] }
+
+    ReviewRequest:
+      type: object
+      required: [action, expected_version]
+      additionalProperties: false
+      properties:
+        action: { type: string, enum: [approve, reject] }
+        expected_version: { type: integer }
+        invoice:
+          description: Corrected invoice. When given, the action is recorded as correct_and_approve.
+          $ref: "#/components/schemas/Invoice"
+        override_reason:
+          type: string
+          maxLength: 500
+          description: Required when a check still fails after corrections, and for reject.
+        seconds_spent: { type: integer, minimum: 0, maximum: 86400, default: 0 }
+
+    Stats:
+      type: object
+      required: [from, to, uploaded, by_status, straight_through_rate, review_queue_size,
+                 oldest_in_queue_hours, model_cost_usd, corrections_by_field, failed_jobs]
+      properties:
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        uploaded: { type: integer }
+        by_status:
+          type: object
+          additionalProperties: { type: integer }
+        straight_through_rate: { type: [number, "null"], description: "Auto-approved / processed." }
+        review_queue_size: { type: integer }
+        oldest_in_queue_hours: { type: [number, "null"] }
+        mean_review_seconds: { type: [number, "null"] }
+        model_cost_usd: { $ref: "#/components/schemas/Money" }
+        corrections_by_field:
+          type: object
+          additionalProperties: { type: integer }
+        failed_jobs: { type: integer }
+        pending_deliveries: { type: integer }
+        dead_deliveries: { type: integer }
+
+    Vendor:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+        npwp: { type: [string, "null"] }
+        bank_name: { type: [string, "null"] }
+        account_number: { type: [string, "null"], description: Masked. }
+
+    ExportedInvoice:
+      type: object
+      required: [document_id, status, approved_at, invoice]
+      properties:
+        document_id: { type: string, format: uuid }
+        status: { $ref: "#/components/schemas/DocumentStatus" }
+        approved_at: { type: string, format: date-time }
+        invoice: { $ref: "#/components/schemas/Invoice" }
+
+    Delivery:
+      type: object
+      required: [event_id, document_id, target, attempt, at, state]
+      properties:
+        event_id: { type: string, format: uuid }
+        document_id: { type: string, format: uuid }
+        target: { type: string, enum: [webhook, catena] }
+        attempt: { type: integer }
+        status_code: { type: [integer, "null"] }
+        error: { type: [string, "null"] }
+        at: { type: string, format: date-time }
+        state: { type: string, enum: [pending, delivered, dead] }
+
+    System:
+      type: object
+      required: [model_available, model_name, demo_mode, upload_cap_per_day,
+                 cost_cap_usd_per_day, uploads_today, cost_today_usd,
+                 webhook_configured, catena_enabled, max_upload_mb, max_pages]
+      properties:
+        model_available: { type: boolean, description: "False when no model key is set (ADR 0012)." }
+        model_name: { type: string }
+        demo_mode: { type: boolean }
+        upload_cap_per_day: { type: integer }
+        cost_cap_usd_per_day: { $ref: "#/components/schemas/Money" }
+        uploads_today: { type: integer }
+        cost_today_usd: { $ref: "#/components/schemas/Money" }
+        webhook_configured: { type: boolean }
+        catena_enabled: { type: boolean }
+        max_upload_mb: { type: integer }
+        max_pages: { type: integer }
+
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [ok, unavailable] }
+        checks:
+          type: object
+          additionalProperties: { type: string }
