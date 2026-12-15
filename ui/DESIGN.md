@@ -1,13 +1,15 @@
 # Scriba UI design
 
-No brand exists for Scriba, so the UI uses a neutral baseline. Change the tokens in `app/globals.css`, not the components.
+The choices this UI is built on. Change the tokens in `app/globals.css`, not the components.
 
-- **Mood:** a quiet work tool. The page image and the numbers carry the attention; the chrome stays out of the way.
-- **Layout:** fixed left sidebar (navigation, sign-out), content up to 1400 px. Review screen: page image left (sticky), fields right.
-- **Density:** compact. 14 px body, 32 px controls, tables with 7 px cell padding. Numbers use tabular figures.
-- **Shape:** 6 px radius on panels, 4 px on controls, one light shadow (login card only). Borders, not shadows, separate panels.
-- **Colour:** off-white background, white surfaces, one blue accent for actions and focus. Confidence colours are fixed meanings everywhere: green high, amber medium, red low. The same three colours mark document status (done, waiting, failed).
-- **Type:** the system font stack; system monospace for traces and codes.
+- **Mood:** "Ledger". A finance clerk's desk: warm paper, ink, ruled lines. Calm and trustworthy; the page image and the figures carry the attention.
+- **References:** Ramp and Mercury (quiet finance tools), the Rossum review screen (document beside fields).
+- **Layout:** fixed left sidebar on a darker paper tone (brand, navigation, sign-out); content up to 1400 px. Page titles sit on a heavy ink rule. Review screen: page image left (sticky, lifted like a sheet), fields right as one ruled ledger card with a sticky action bar.
+- **Signature:** fields that need attention are tinted ochre (medium) or red ink (low) with a left rule; failing checks get a slightly rotated "FAIL" stamp; matches on the page are marked like a highlighter.
+- **Density:** 14 px body, 34 px controls, 9 px table cell padding.
+- **Shape:** 4 px radius on panels, 3 px on controls. Borders separate panels; one soft shadow on cards (KPIs, review fields, login, page image).
+- **Colour:** paper `#f4efe4`, sheet `#fffcf5`, ink `#1d1a15`, one ink-green accent `#1f4d3a` for actions and focus. Confidence colours keep fixed meanings everywhere: green high, ochre medium, red ink low. The same three mark document status (done, waiting, failed).
+- **Type:** Fraunces (serif) for headings and empty states; IBM Plex Sans for body; IBM Plex Mono for every figure, label, status and trace. All self-hosted via fontsource.
 - **Icons:** Lucide React, 16 px, stroke 1.75, `currentColor`. Icon-only buttons carry an `aria-label`.
-- **Motion:** only a 120 ms background change and a small press scale on buttons; none when reduced motion is requested.
+- **Motion:** 140 ms colour changes, a 1 px press on buttons, a short fade-in on page highlights; none when reduced motion is requested.
 - **Don't:** gradients, emoji, decorative illustrations, animated loaders beyond text ("Uploading…").

@@ -18,7 +18,17 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <div className="shell">
       <header className="sidebar">
-        <div className="brand">Scriba</div>
+        <div className="brand">
+          <svg width="28" height="28" viewBox="0 0 28 28" fill="none" aria-hidden>
+            <rect x="4.5" y="2.5" width="19" height="23" rx="1.5" stroke="currentColor" strokeWidth="1.5" />
+            <path d="M8.5 8h11M8.5 12h11M8.5 16h6" stroke="currentColor" strokeWidth="1.5" />
+            <path d="M15 21.5l2.2 2 4.3-5" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          <div>
+            <strong>Scriba</strong>
+            <small>Invoice ledger</small>
+          </div>
+        </div>
         <Nav queue={queue} />
         <form action={logout} className="signout">
           <button className="btn ghost">
